@@ -38,11 +38,19 @@ def pitch_degrees(matrix):
     return math.degrees(math.atan2(matrix[2, 1], matrix[2, 2]))
 
 
+def yaw_degrees(matrix):
+    matrix = np.asarray(matrix, dtype=float)
+    if matrix.shape != (4, 4) or not np.isfinite(matrix).all():
+        raise ValueError("Expected finite MediaPipe 4x4 face transform")
+    return math.degrees(math.atan2(-matrix[2, 0], math.hypot(matrix[2, 1], matrix[2, 2])))
+
+
 @dataclass(frozen=True)
 class Thresholds:
     ear: float = 0.20
     mar: float = 0.50
     pitch: float = 20.0
+    yaw: float = 30.0
     perclos: float = 0.40
     window_seconds: float = 10.0
     persist_seconds: float = 1.0
@@ -63,22 +71,27 @@ class TemporalRules:
             raise ValueError("Invalid temporal thresholds")
         self.history = deque()
         self.last_time = None
-        self.starts = {1: None, 2: None, 3: None}
+        self.starts = {1: None, 2: None, 3: None, 4: None}
 
-    def update(self, timestamp, ear=None, mar=None, pitch=None):
+    def update(self, timestamp, ear=None, mar=None, pitch=None, yaw=None):
         if not math.isfinite(timestamp) or (
             self.last_time is not None and timestamp <= self.last_time
         ):
             raise ValueError("Timestamps must be finite and strictly increasing")
         gap = self.last_time is not None and timestamp - self.last_time > self.t.max_gap_seconds
         if gap:
-            self.starts = {1: None, 2: None, 3: None}
+            self.starts = {1: None, 2: None, 3: None, 4: None}
         self.last_time = timestamp
         valid = all(v is not None and math.isfinite(v) for v in (ear, mar, pitch))
         if valid:
-            active = {1: ear < self.t.ear, 2: mar > self.t.mar, 3: abs(pitch) > self.t.pitch}
+            active = {
+                1: ear < self.t.ear,
+                2: mar > self.t.mar,
+                3: abs(pitch) > self.t.pitch,
+                4: yaw is not None and math.isfinite(yaw) and abs(yaw) > self.t.yaw,
+            }
         else:
-            active = {1: False, 2: False, 3: False}
+            active = {1: False, 2: False, 3: False, 4: False}
         for state, on in active.items():
             self.starts[state] = (
                 (timestamp if self.starts[state] is None else self.starts[state]) if on else None
@@ -97,7 +110,7 @@ class TemporalRules:
         perclos = closed / observed if observed else None
         state = None if not valid else 0
         if valid:
-            for candidate in (1, 2, 3):
+            for candidate in (1, 2, 3, 4):
                 start = self.starts[candidate]
                 sustained = start is not None and timestamp - start >= self.t.persist_seconds
                 if candidate == 1:

@@ -64,7 +64,7 @@ class ImageDataset:
             image = opened.convert("RGB")
         if self.transform:
             image = self.transform(image)
-        return {
+        sample = {
             "image": image,
             "label_distraction": row["label_distraction"],
             "label_drowsiness": row["label_drowsiness"],
@@ -72,3 +72,6 @@ class ImageDataset:
             "dataset": row["dataset"],
             "metadata": dict(row["metadata"]),
         }
+        if "label_yawning" in row:
+            sample["label_yawning"] = row["label_yawning"]
+        return sample

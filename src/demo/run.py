@@ -51,7 +51,11 @@ class Classifier:
         self.class_ids = config.get("class_ids", [0, 1])
         if config.get("label_key", "label_drowsiness") != target:
             raise ValueError(f"Wrong checkpoint task in {folder}")
-        expected = [0, 1] if target == "label_drowsiness" else [0, 1, 2, 3, 5]
+        expected = {
+            "label_drowsiness": [0, 1],
+            "label_yawning": [0, 1],
+            "label_distraction": [0, 1, 2, 3, 5],
+        }.get(target)
         if self.class_ids != expected or config["model"] not in SUPPORTED_MODELS:
             raise ValueError("Unsupported model or class mapping")
         self.device = device
@@ -66,11 +70,15 @@ class Classifier:
         self.transform = image_transform(config["image_size"])
 
     def predict(self, rgb):
+        probabilities = self.probabilities(rgb)
+        index = int(np.argmax(probabilities))
+        return self.class_ids[index], float(probabilities[index])
+
+    def probabilities(self, rgb):
+        """Expose the actual scores so callers can apply a frozen binary cutoff."""
         tensor = self.transform(Image.fromarray(rgb)).unsqueeze(0).to(self.device)
         with torch.inference_mode():
-            probabilities = self.model(tensor).softmax(1)[0]
-        index = int(probabilities.argmax())
-        return self.class_ids[index], float(probabilities[index])
+            return self.model(tensor).softmax(1)[0].cpu().tolist()
 
 
 def eye_bounds(points, width, height):

@@ -13,7 +13,10 @@
     "yaw": 22.0,
     "persist_seconds": 0.0
   },
-  "fusion": {},
+  "fusion": {
+    "classifier_reliable_prob": 0.5,
+    "assist_prob": 0.1
+  },
   "alerts": {
     "distraction": {
       "persist_seconds": 1.0,
@@ -37,5 +40,10 @@
   },
   "pose_baseline_seconds": 30,
   "drowsiness_evidence": "either",
-  "tuning_note": "rules, evidence mode and yawn confidence tuned on DMD dev driver gA/1 only (src/eval/tune_dev.py)"
+  "tuning_note": "rules, evidence mode and yawn confidence tuned on DMD dev driver gA/1 only (src/eval/tune_dev.py)",
+  "no_alert_labels": [
+    "Other object"
+  ],
+  "distraction_model_dir": "results/dmd_kaggle/dmd_finetune/sf50_all/model",
+  "frozen_note": "Frozen Nov 14: rules/drowsiness evidence tuned on DMD driver gA/1; fusion tuned on gA/1 held-out fold; gA/5 and gB/6 never used for any choice."
 }

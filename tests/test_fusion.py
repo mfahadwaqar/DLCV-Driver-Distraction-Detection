@@ -89,3 +89,17 @@ def test_invalid_probabilities_rejected():
         fuse_distraction({0: 2.0}, [], True, False)
     assert isinstance(Decision("Safe driving", 0.9, [], True), Decision)
     assert FusionConfig().second_person_max_iou < 1
+
+
+def test_confident_in_domain_classifier_can_be_trusted_without_a_box():
+    cfg = FusionConfig(classifier_reliable_prob=0.8)
+    d = fuse_distraction(probs(c1=0.9, c0=0.1), [DRIVER], True, False, cfg)
+    assert d.label == "Cell Phone Usage" and d.reliable
+    weak = fuse_distraction(probs(c1=0.6, c0=0.4), [DRIVER], True, False, cfg)
+    assert not weak.reliable
+
+
+def test_confident_passenger_still_needs_a_second_person():
+    cfg = FusionConfig(classifier_reliable_prob=0.5)
+    d = fuse_distraction(probs(c5=0.99, c0=0.01), [DRIVER], True, False, cfg)
+    assert d.label == "Unknown" and not d.reliable

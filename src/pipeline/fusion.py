@@ -10,6 +10,9 @@ import math
 from dataclasses import dataclass, field
 
 
+ACTION_LABELS = {"Cell Phone Usage", "Eating or drinking", "Other object"}
+
+
 @dataclass(frozen=True)
 class FusionConfig:
     second_person_max_iou: float = 0.3
@@ -18,6 +21,9 @@ class FusionConfig:
     assist_prob: float = 0.25  # classifier score that an object box may upgrade
     confident_prob: float = 0.6
     safe_prob: float = 0.5
+    # An in-domain (fine-tuned) classifier may be trusted without object boxes above this score;
+    # the default is above 1, so the original behaviour is unchanged.
+    classifier_reliable_prob: float = 1.01
 
 
 @dataclass
@@ -59,6 +65,18 @@ def _validate(probs):
 
 
 def fuse_distraction(probs, objects, face_found, head_turned, config=FusionConfig()):
+    decision = _fuse(probs, objects, face_found, head_turned, config)
+    if (
+        not decision.reliable
+        and decision.label in ACTION_LABELS
+        and decision.confidence >= config.classifier_reliable_prob
+    ):
+        decision.reliable = True
+        decision.evidence.append("high classifier confidence")
+    return decision
+
+
+def _fuse(probs, objects, face_found, head_turned, config):
     _validate(probs)
     people = [o for o in objects if o["name"] == "person"]
     driver = max(people, key=lambda o: o["confidence"])["box"] if people else None

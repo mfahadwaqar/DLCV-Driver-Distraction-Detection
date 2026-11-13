@@ -132,6 +132,7 @@ class Pipeline:
         state = self.rules.update(t, **self._relative_pose(t, values))["state"]
         probs = dict(zip(DISTRACTION_IDS, predictions["distraction"]["probabilities"], strict=True))
         decision = fuse_distraction(probs, objects, driver_found, state == 4, self.fusion)
+        action_only = fuse_distraction(probs, objects, driver_found, False, self.fusion)
         drowsy_label, drowsy_conf = drowsiness_decision(
             driver_found,
             predictions,
@@ -145,6 +146,8 @@ class Pipeline:
             ("distraction", decision.label, decision.confidence, decision.reliable or allow_unreliable),
             ("drowsiness", drowsy_label, drowsy_conf, True),
         ):
+            if label in self.cfg.get("no_alert_labels", []):
+                ok = False  # shown on screen, never raised as an alert
             for event in self.trackers[head].update(t, label if ok else None, conf):
                 events.append({"head": head, "kind": event.kind, "label": event.label, "t": event.t})
         return {
@@ -157,6 +160,7 @@ class Pipeline:
                 "raw": predictions["distraction"]["name"],
             },
             "drowsiness": {"label": drowsy_label, "confidence": drowsy_conf},
+            "action": {"label": action_only.label, "reliable": action_only.reliable},
             "events": events,
         }
 

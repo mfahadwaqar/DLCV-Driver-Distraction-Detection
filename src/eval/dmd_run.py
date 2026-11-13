@@ -32,7 +32,7 @@ RAW_TO_PROJECT = {
     "Talking to passenger": "Talking to passenger",
 }
 ALERTABLE = {
-    "action": {"Cell Phone Usage", "Eating or drinking", "Talking to passenger", "Other object"},
+    "action": {"Cell Phone Usage", "Eating or drinking", "Talking to passenger"},  # Other object is shown, never alerted
     "drowsiness": {"Eyes closed", "Yawning"},
     "gaze": {"Gaze off road"},
 }
@@ -88,7 +88,8 @@ def stream_predictions(rows, stream, method):
                 else RAW_TO_PROJECT[r["distraction"]["raw"]]
                 for r in rows
             ]
-        return [r["distraction"]["label"] for r in rows]
+        # Action ground truth has no gaze class: score the action label without head-turn override.
+        return [r.get("action", r["distraction"])["label"] for r in rows]
     if stream == "gaze":
         return [
             "Unknown"

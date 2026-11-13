@@ -190,10 +190,20 @@ def main():
     parser.add_argument("--out")
     parser.add_argument("--config", default=str(ROOT / "configs/final_pipeline.json"))
     parser.add_argument("--max-seconds", type=float)
+    parser.add_argument(
+        "--distraction-model",
+        default="dmd",
+        help="dmd = fine-tuned for the frontal dashcam (default); original = State Farm ResNet18; or a folder",
+    )
     args = parser.parse_args()
+    config = json.loads(Path(args.config).read_text(encoding="utf-8"))
+    if args.distraction_model == "original":
+        config.pop("distraction_model_dir", None)
+    elif args.distraction_model != "dmd":
+        config["distraction_model_dir"] = args.distraction_model
     stamp = time.strftime("%H%M%S")
     out = args.out or ROOT / "results/final_runs" / f"{Path(args.source).stem}-{stamp}"
-    result = analyze(args.source, out, args.config, max_seconds=args.max_seconds)
+    result = analyze(args.source, out, config, max_seconds=args.max_seconds)
     s = result.summary
     print(f"Wrote {out}")
     for head, info in s["heads"].items():

@@ -186,8 +186,13 @@ class RealBackend:
         self.selected = {
             task: read_json(project / f"configs/selected_{task}_checkpoint.json") for task in TASKS
         }
+        override = (config or {}).get("distraction_model_dir")
         self.models = {
-            task: Classifier(within(project, sel["model_dir"]), TASKS[task][0], "cpu")
+            task: Classifier(
+                within(project, override if task == "distraction" and override else sel["model_dir"]),
+                TASKS[task][0],
+                "cpu",
+            )
             for task, sel in self.selected.items()
         }
         face_model = (config or {}).get("face_model", "data/models/face_landmarker.task")

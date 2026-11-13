@@ -54,12 +54,12 @@ class Recording:
         return f"{self.kind}_{self.view}_{self.driver.replace('/', '-')}_{self.session}"
 
 
-def discover(split, root=ROOT, distraction_view="face"):
+def discover(split, root=ROOT, distraction_view="face", drivers=None, kinds=("drowsiness", "distraction")):
     root = Path(root)
     found = []
-    for driver in DMD_SPLIT[split]:
+    for driver in drivers or DMD_SPLIT[split]:
         group, subject = driver.split("/")
-        for kind in ("drowsiness", "distraction"):
+        for kind in kinds:
             base = root / "data/dmd/prepared" / kind / "dmd" / group / subject
             for video in sorted(base.glob("s*/*.mp4")):
                 view = "body" if video.name.endswith("_rgb_body.mp4") else "face"
@@ -165,9 +165,17 @@ def load_rows(rec, config, cache_dir, max_seconds=None, refresh=False):
 
 
 def evaluate(
-    split, config, cache_dir, max_seconds=None, refresh=False, root=ROOT, distraction_view="face"
+    split,
+    config,
+    cache_dir,
+    max_seconds=None,
+    refresh=False,
+    root=ROOT,
+    distraction_view="face",
+    drivers=None,
+    kinds=("drowsiness", "distraction"),
 ):
-    recordings = discover(split, root, distraction_view)
+    recordings = discover(split, root, distraction_view, drivers, kinds)
     buckets = {
         s: {m: {"gt": [], "pred": [], "events": []} for m in ms} for s, ms in METHODS.items()
     }
@@ -256,15 +264,22 @@ def main():
     parser.add_argument("--config", default=str(ROOT / "configs/final_pipeline.json"))
     parser.add_argument("--fps", type=float, default=2.0, help="inference samples per second")
     parser.add_argument("--max-seconds", type=float)
+    parser.add_argument("--drivers", nargs="+", help="override the split with these drivers")
+    parser.add_argument("--kinds", nargs="+", default=["drowsiness", "distraction"])
+    parser.add_argument("--distraction-model-dir", help="checkpoint folder overriding the selected model")
+    parser.add_argument("--cache-tag", default="")
     parser.add_argument("--view", choices=["face", "body"], default="face", help="distraction camera")
     parser.add_argument("--refresh", action="store_true", help="re-run models, ignore cache")
     args = parser.parse_args()
     config = json.loads(Path(args.config).read_text())
     config["inference_fps"] = args.fps
-    tag = (f"_{args.max_seconds:g}s" if args.max_seconds else "") + f"_{args.view}"
+    if args.distraction_model_dir:
+        config["distraction_model_dir"] = args.distraction_model_dir
+    tag = (f"_{args.max_seconds:g}s" if args.max_seconds else "") + f"_{args.view}{args.cache_tag}"
     cache = ROOT / "results/final_eval/cache" / f"{args.split}_{args.fps:g}fps{tag}"
     report = evaluate(
-        args.split, config, cache, args.max_seconds, args.refresh, distraction_view=args.view
+        args.split, config, cache, args.max_seconds, args.refresh,
+        distraction_view=args.view, drivers=args.drivers, kinds=tuple(args.kinds),
     )
     out = ROOT / "results/final_eval"
     out.mkdir(parents=True, exist_ok=True)

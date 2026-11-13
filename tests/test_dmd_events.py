@@ -62,3 +62,66 @@ def test_mapping_is_explicit_and_never_silent():
 def test_split_keeps_each_driver_in_one_partition():
     dev, test = set(DMD_SPLIT["dev"]), set(DMD_SPLIT["test"])
     assert dev and test and not dev & test
+
+
+# ---- Task 6: metrics -------------------------------------------------------
+from src.eval.dmd_events import event_metrics, stream_metrics  # noqa: E402
+
+
+def test_unknown_excluded_from_f1_but_reported():
+    gt = ["Yawning", "Yawning", "Alert", "Alert"]
+    pred = ["Yawning", "Unknown", "Alert", "Yawning"]
+    m = stream_metrics(gt, pred)
+    assert m["n"] == 4 and m["scored"] == 3
+    assert m["unknown_rate"] == pytest.approx(0.25)
+    assert m["per_class_f1"]["Yawning"] == pytest.approx(2 * 0.5 * 1.0 / 1.5)
+    assert m["macro_f1"] == pytest.approx((m["per_class_f1"]["Yawning"] + m["per_class_f1"]["Alert"]) / 2)
+
+
+def test_none_ground_truth_is_not_scored():
+    m = stream_metrics(["none", "Alert"], ["Yawning", "Alert"])
+    assert m["scored"] == 1 and m["accuracy"] == 1.0
+
+
+def test_time_to_alert_computed_from_interval_start():
+    gt = [("Yawning", 10.0, 16.0)]
+    alerts = [{"label": "Yawning", "start": 11.5, "end": 15.0}]
+    m = event_metrics(alerts, gt, duration_s=60)
+    assert m["event_recall"] == 1.0
+    assert m["median_time_to_alert_s"] == pytest.approx(1.5)
+    assert m["false_alerts"] == 0
+
+
+def test_false_alerts_per_hour_counts_outside_intervals():
+    gt = [("Yawning", 10.0, 16.0)]
+    alerts = [
+        {"label": "Yawning", "start": 11.0, "end": 14.0},
+        {"label": "Yawning", "start": 30.0, "end": 32.0},  # outside any interval
+        {"label": "Cell Phone Usage", "start": 12.0, "end": 13.0},  # wrong label
+    ]
+    m = event_metrics(alerts, gt, duration_s=1800)  # half an hour
+    assert m["false_alerts"] == 2
+    assert m["false_alerts_per_hour"] == pytest.approx(4.0)
+
+
+def test_short_ground_truth_intervals_not_required_for_recall():
+    gt = [("Eyes closed", 5.0, 5.4), ("Eyes closed", 20.0, 23.0)]
+    alerts = [{"label": "Eyes closed", "start": 21.0, "end": 22.5}]
+    m = event_metrics(alerts, gt, duration_s=100, min_interval_s=1.0)
+    assert m["events"] == 1 and m["event_recall"] == 1.0
+
+
+def test_drowsiness_priority_yawn_over_closed_over_open():
+    from src.eval.dmd_events import frame_labels as fl
+
+    intervals = [
+        Interval("eyes_state/open", 0.0, 10.0),
+        Interval("eyes_state/close", 4.0, 6.0),
+        Interval("yawning/Yawning with hand", 5.0, 8.0),
+    ]
+    assert fl(intervals, [1.0, 4.5, 5.5, 9.0], "drowsiness") == [
+        "Alert",
+        "Eyes closed",
+        "Yawning",
+        "Alert",
+    ]

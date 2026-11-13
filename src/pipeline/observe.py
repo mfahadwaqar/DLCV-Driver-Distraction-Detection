@@ -80,15 +80,31 @@ class Pipeline:
         driver = max(faces, key=lambda f: _face_area(f, width, height)) if faces else None
         values = measure(driver, width, height) if driver else dict(NO_VALUES)
         boxes = landmark_views(driver["points"], width, height) if driver else {}
-        state = self.rules.update(t, **values)["state"]
         predictions = self.backend.predict(rgb, boxes)
         if self.sample_index % max(1, self.cfg.get("object_stride", 1)) == 0:
             self.objects = self.backend.detect(bgr)
         self.sample_index += 1
+        out = self.decide(t, driver is not None, values, predictions, self.objects)
+        return {
+            "t": t,
+            "faces": len(faces),
+            "boxes": boxes,
+            "objects": self.objects,
+            "predictions": predictions,
+            **values,
+            "eye": predictions["eye_state"]["name"],
+            "yawn": predictions["yawning"]["name"],
+            **out,
+            "latency_ms": 1000 * (time.perf_counter() - began),
+        }
+
+    def decide(self, t, driver_found, values, predictions, objects):
+        """Pure decision logic from cached observations; also used to replay stored rows."""
+        state = self.rules.update(t, **values)["state"]
         probs = dict(zip(DISTRACTION_IDS, predictions["distraction"]["probabilities"], strict=True))
-        decision = fuse_distraction(probs, self.objects, driver is not None, state == 4, self.fusion)
+        decision = fuse_distraction(probs, objects, driver_found, state == 4, self.fusion)
         drowsy_label, drowsy_conf = drowsiness_decision(
-            driver is not None, predictions, state, self.cfg["yawn_min_confidence"]
+            driver_found, predictions, state, self.cfg["yawn_min_confidence"]
         )
         allow_unreliable = self.cfg.get("alert_on_unreliable", False)
         events = []
@@ -99,14 +115,7 @@ class Pipeline:
             for event in self.trackers[head].update(t, label if ok else None, conf):
                 events.append({"head": head, "kind": event.kind, "label": event.label, "t": event.t})
         return {
-            "t": t,
-            "faces": len(faces),
-            "boxes": boxes,
-            "objects": self.objects,
             "rules_state": state,
-            **values,
-            "eye": predictions["eye_state"]["name"],
-            "yawn": predictions["yawning"]["name"],
             "distraction": {
                 "label": decision.label,
                 "confidence": decision.confidence,
@@ -116,7 +125,6 @@ class Pipeline:
             },
             "drowsiness": {"label": drowsy_label, "confidence": drowsy_conf},
             "events": events,
-            "latency_ms": 1000 * (time.perf_counter() - began),
         }
 
     def close(self, t):

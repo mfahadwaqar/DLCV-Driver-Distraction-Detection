@@ -89,6 +89,7 @@ def analyze(source, out_dir, config, backend=None, max_seconds=None):
     own_backend = backend is None
     if own_backend:
         backend = RealBackend(ROOT, config, "image" if is_image else "video")
+    render = config.get("write_video", True)
     pipeline = Pipeline(backend, config)
     rows, events, started = [], [], time.perf_counter()
     fps, fps_assumed, annotated = None, False, None
@@ -118,7 +119,7 @@ def analyze(source, out_dir, config, backend=None, max_seconds=None):
             stride = max(1, round(fps / config["inference_fps"]))
             limit = math.ceil(max_seconds * fps) if max_seconds else None
             active, index, last_obs, last_t, writer = {}, 0, None, 0.0, None
-            annotated = out_dir / "annotated.mp4"
+            annotated = out_dir / "annotated.mp4" if render else None
             while limit is None or index < limit:
                 ok, frame = cap.read()
                 if not ok:
@@ -131,6 +132,9 @@ def analyze(source, out_dir, config, backend=None, max_seconds=None):
                     events += last_obs["events"]
                     _update_active(active, last_obs["events"])
                     last_t = t
+                if not render:
+                    index += 1
+                    continue
                 draw(frame, last_obs, active)
                 if writer is None:
                     writer = cv2.VideoWriter(
@@ -145,8 +149,9 @@ def analyze(source, out_dir, config, backend=None, max_seconds=None):
             if not rows:
                 raise ValueError("No frames decoded from video")
             events += pipeline.close(last_t)
-            writer.release()
-            _reencode(annotated)
+            if render:
+                writer.release()
+                _reencode(annotated)
     finally:
         if own_backend:
             backend.close()
@@ -165,7 +170,7 @@ def analyze(source, out_dir, config, backend=None, max_seconds=None):
             "p95": float(np.percentile(latency, 95)),
         },
         "wall_seconds": time.perf_counter() - started,
-        "annotated": annotated.name,
+        "annotated": annotated.name if annotated else None,
         "limits": LIMITS,
     }
     (out_dir / "summary.json").write_text(json.dumps(summary, indent=2))

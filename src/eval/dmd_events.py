@@ -35,6 +35,7 @@ LABEL_MAP = {
         "eyes_state/open": "Alert",
         "eyes_state/opening": "none",
         "eyes_state/closing": "none",
+        "eyes_state/undefined": "none",
         "yawning/Yawning with hand": "Yawning",
         "yawning/Yawning without hand": "Yawning",
     },

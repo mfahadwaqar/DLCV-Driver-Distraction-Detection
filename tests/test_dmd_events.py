@@ -125,3 +125,14 @@ def test_drowsiness_priority_yawn_over_closed_over_open():
         "Yawning",
         "Alert",
     ]
+
+
+def test_every_label_in_the_downloaded_annotations_is_mapped():
+    files = glob.glob(str(ROOT / "data/dmd/inspection/dmd-dataset-*/dmd/*/*/s*/*.json"))
+    if not files:
+        pytest.skip("DMD annotations not present")
+    for path in files:
+        streams = ["drowsiness"] if "ann_drowsiness" in path else ["action", "gaze"]
+        for interval in load_intervals(path):
+            for stream in streams:
+                to_project_label(interval.label, stream)  # must not raise

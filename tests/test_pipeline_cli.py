@@ -1,0 +1,132 @@
+import json
+
+import cv2
+import numpy as np
+import pytest
+
+from src.pipeline.cli import analyze
+
+CONFIG = {
+    "inference_fps": 5.0,
+    "object_stride": 1,
+    "max_width": 960,
+    "fallback_fps": 25.0,
+    "yawn_min_confidence": 0.7,
+    "alert_on_unreliable": False,
+    "rules": {"persist_seconds": 1.0},
+    "fusion": {},
+    "alerts": {
+        "distraction": {"persist_seconds": 1.0, "max_gap_seconds": 0.75, "min_confidence": 0.0},
+        "drowsiness": {"persist_seconds": 1.0, "max_gap_seconds": 0.75, "min_confidence": 0.0},
+    },
+}
+SAFE = {
+    "distraction": {"label": 0, "name": "Safe driving", "confidence": 0.9,
+                    "probabilities": [0.9, 0.025, 0.025, 0.025, 0.025]},
+    "eye_state": {"label": 0, "name": "Open eye", "confidence": 0.9, "probabilities": [0.9, 0.1]},
+    "yawning": {"label": 0, "name": "No yawn", "confidence": 0.9, "probabilities": [0.9, 0.1]},
+}
+YAWN = {**SAFE, "yawning": {"label": 1, "name": "Yawn", "confidence": 0.95,
+                            "probabilities": [0.05, 0.95]}}
+
+
+def face(scale=1.0, seed=0):
+    rng = np.random.default_rng(seed)
+    pts = 0.5 + (rng.uniform(-0.2, 0.2, (478, 2))) * scale
+    return {"points": pts, "matrix": np.eye(4)}
+
+
+class FakeBackend:
+    def __init__(self, faces=(), predictions=SAFE, objects=()):
+        self._faces, self._predictions, self._objects = list(faces), predictions, list(objects)
+        self.seen_boxes = []
+
+    def faces(self, rgb, t_ms):
+        return self._faces
+
+    def predict(self, rgb, boxes):
+        self.seen_boxes.append(boxes)
+        return self._predictions
+
+    def detect(self, bgr):
+        return self._objects
+
+    def close(self):
+        pass
+
+
+def write_video(path, frames=50, fps=25, size=(160, 120)):
+    writer = cv2.VideoWriter(str(path), cv2.VideoWriter_fourcc(*"mp4v"), fps, size)
+    for i in range(frames):
+        writer.write(np.full((size[1], size[0], 3), (i * 3) % 255, np.uint8))
+    writer.release()
+    return path
+
+
+def test_blank_image_writes_unknown_summary(tmp_path):
+    image = tmp_path / "blank.jpg"
+    cv2.imwrite(str(image), np.zeros((120, 160, 3), np.uint8))
+    result = analyze(image, tmp_path / "out", CONFIG, backend=FakeBackend())
+    summary = json.loads((tmp_path / "out/summary.json").read_text())
+    assert (tmp_path / "out/annotated.jpg").is_file()
+    assert summary["kind"] == "image"
+    assert summary["heads"]["distraction"]["labels"] == {"Unknown": 1}
+    assert summary["heads"]["drowsiness"]["labels"] == {"Unknown": 1}
+    assert result.summary == summary
+
+
+def test_short_clip_has_no_alerts_and_latency_fields(tmp_path):
+    video = write_video(tmp_path / "short.mp4", frames=10)
+    result = analyze(video, tmp_path / "out", CONFIG, backend=FakeBackend(faces=[face()]))
+    summary = result.summary
+    assert summary["alerts"] == []
+    assert summary["latency_ms"]["p50"] >= 0 and summary["latency_ms"]["p95"] >= summary["latency_ms"]["p50"]
+    assert (tmp_path / "out/annotated.mp4").is_file()
+    assert (tmp_path / "out/events.jsonl").is_file()
+
+
+def test_sustained_yawn_raises_one_alert_and_closes_it(tmp_path):
+    video = write_video(tmp_path / "yawn.mp4", frames=100)  # 4 s
+    result = analyze(video, tmp_path / "out", CONFIG,
+                     backend=FakeBackend(faces=[face()], predictions=YAWN))
+    alerts = [a for a in result.summary["alerts"] if a["label"] == "Yawning"]
+    assert len(alerts) == 1 and alerts[0]["start"] == pytest.approx(1.0, abs=0.25)
+    assert alerts[0]["end"] is not None
+
+
+def test_zero_fps_metadata_uses_fallback_with_monotonic_timestamps(tmp_path, monkeypatch):
+    video = write_video(tmp_path / "v.mp4", frames=30)
+    real = cv2.VideoCapture
+
+    class ZeroFps:
+        def __init__(self, *a):
+            self.cap = real(*a)
+
+        def get(self, prop):
+            return 0.0 if prop == cv2.CAP_PROP_FPS else self.cap.get(prop)
+
+        def __getattr__(self, name):
+            return getattr(self.cap, name)
+
+    monkeypatch.setattr(cv2, "VideoCapture", ZeroFps)
+    result = analyze(video, tmp_path / "out", CONFIG, backend=FakeBackend(faces=[face()]))
+    times = [row["t"] for row in result.rows]
+    assert result.summary["fps_assumed"] is True
+    assert times == sorted(times) and len(set(times)) == len(times)
+
+
+def test_two_faces_uses_larger_driver_face_only(tmp_path):
+    image = tmp_path / "two.jpg"
+    cv2.imwrite(str(image), np.zeros((240, 320, 3), np.uint8))
+    backend = FakeBackend(faces=[face(0.3, seed=1), face(1.0, seed=2)], predictions=YAWN)
+    result = analyze(image, tmp_path / "out", CONFIG, backend=backend)
+    assert result.summary["faces_seen_max"] == 2
+    big = backend.seen_boxes[0]["face"]
+    assert (big[2] - big[0]) > 0.3 * 320  # the large face was cropped, not the small one
+
+
+def test_unreadable_source_raises_clear_error(tmp_path):
+    bad = tmp_path / "x.mp4"
+    bad.write_bytes(b"not a video")
+    with pytest.raises(ValueError, match="Cannot open"):
+        analyze(bad, tmp_path / "out", CONFIG, backend=FakeBackend())

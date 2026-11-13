@@ -1,6 +1,7 @@
 """Per-frame observation: landmarks, specialists, object evidence, rules, fusion, alerts."""
 
 import time
+from collections import deque
 from dataclasses import replace
 from pathlib import Path
 
@@ -46,17 +47,28 @@ def measure(face, width, height):
         return dict(NO_VALUES)
 
 
-def drowsiness_decision(face_found, predictions, rules_state, yawn_min_confidence):
+def drowsiness_decision(face_found, predictions, rules_state, yawn_min_confidence, evidence="cnn"):
+    """evidence: "cnn" = trained models only, "either" = model OR landmark rule,
+    "both" = model AND landmark rule. Head nodding always comes from the pitch rule."""
     if not face_found:
         return "Unknown", 0.0
     eye, yawn = predictions["eye_state"], predictions["yawning"]
-    if eye["label"] == 1:
-        return "Eyes closed", eye["confidence"]
-    if yawn["label"] == 1 and yawn["confidence"] >= yawn_min_confidence:
-        return "Yawning", yawn["confidence"]
+    cnn_closed = eye["label"] == 1
+    cnn_yawn = yawn["label"] == 1 and yawn["confidence"] >= yawn_min_confidence
+    rule_closed, rule_yawn = rules_state == 1, rules_state == 2
+    if evidence == "either":
+        closed, yawning = cnn_closed or rule_closed, cnn_yawn or rule_yawn
+    elif evidence == "both":
+        closed, yawning = cnn_closed and rule_closed, cnn_yawn and rule_yawn
+    else:
+        closed, yawning = cnn_closed, cnn_yawn
+    if closed:
+        return "Eyes closed", eye["confidence"] if cnn_closed else 1.0
+    if yawning:
+        return "Yawning", yawn["confidence"] if cnn_yawn else 1.0
     if rules_state == 3:
         return "Head nodding", 1.0
-    if eye["label"] is None and yawn["label"] is None:
+    if eye["label"] is None and yawn["label"] is None and rules_state is None:
         return "Unknown", 0.0
     return "Alert", min(c for c in (eye["confidence"], yawn["confidence"]) if c is not None)
 
@@ -71,6 +83,7 @@ class Pipeline:
         }
         self.sample_index = 0
         self.objects = []
+        self.pose_history = deque()  # (t, pitch, yaw) for the rolling per-driver baseline
 
     def step(self, bgr, t):
         began = time.perf_counter()
@@ -98,13 +111,33 @@ class Pipeline:
             "latency_ms": 1000 * (time.perf_counter() - began),
         }
 
+    def _relative_pose(self, t, values):
+        """Pitch/yaw relative to this driver's recent median, so a fixed camera angle or
+        seating position is not read as nodding or a head turn. Disabled when
+        pose_baseline_seconds is 0."""
+        window = self.cfg.get("pose_baseline_seconds", 0)
+        if not window or values["pitch"] is None or values["yaw"] is None:
+            return values
+        self.pose_history.append((t, values["pitch"], values["yaw"]))
+        while self.pose_history[0][0] < t - window:
+            self.pose_history.popleft()
+        if len(self.pose_history) < 3:
+            return values
+        pitch0 = float(np.median([h[1] for h in self.pose_history]))
+        yaw0 = float(np.median([h[2] for h in self.pose_history]))
+        return {**values, "pitch": values["pitch"] - pitch0, "yaw": values["yaw"] - yaw0}
+
     def decide(self, t, driver_found, values, predictions, objects):
         """Pure decision logic from cached observations; also used to replay stored rows."""
-        state = self.rules.update(t, **values)["state"]
+        state = self.rules.update(t, **self._relative_pose(t, values))["state"]
         probs = dict(zip(DISTRACTION_IDS, predictions["distraction"]["probabilities"], strict=True))
         decision = fuse_distraction(probs, objects, driver_found, state == 4, self.fusion)
         drowsy_label, drowsy_conf = drowsiness_decision(
-            driver_found, predictions, state, self.cfg["yawn_min_confidence"]
+            driver_found,
+            predictions,
+            state,
+            self.cfg["yawn_min_confidence"],
+            self.cfg.get("drowsiness_evidence", "cnn"),
         )
         allow_unreliable = self.cfg.get("alert_on_unreliable", False)
         events = []

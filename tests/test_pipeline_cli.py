@@ -130,3 +130,18 @@ def test_unreadable_source_raises_clear_error(tmp_path):
     bad.write_bytes(b"not a video")
     with pytest.raises(ValueError, match="Cannot open"):
         analyze(bad, tmp_path / "out", CONFIG, backend=FakeBackend())
+
+
+def test_pose_baseline_ignores_constant_offset_but_sees_a_drop():
+    from src.pipeline.observe import Pipeline
+
+    cfg = {**CONFIG, "pose_baseline_seconds": 30, "rules": {"persist_seconds": 0.0, "pitch": 20.0, "yaw": 15.0}}
+    pipe = Pipeline(None, cfg)
+    base = {"ear": 0.3, "mar": 0.1}
+    states = []
+    for i in range(20):  # steady -35 deg pitch: camera angle, not nodding
+        v = {**base, "pitch": -35.0, "yaw": 5.0}
+        states.append(pipe._relative_pose(i * 0.5, v)["pitch"])
+    assert max(abs(x) for x in states[3:]) < 1e-6
+    v = {**base, "pitch": -65.0, "yaw": 5.0}  # sudden 30 deg drop
+    assert pipe._relative_pose(10.0, v)["pitch"] < -20

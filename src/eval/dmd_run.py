@@ -47,13 +47,14 @@ class Recording:
     session: str
     video: Path
     annotation: Path
+    view: str = "face"
 
     @property
     def key(self):
-        return f"{self.kind}_{self.driver.replace('/', '-')}_{self.session}"
+        return f"{self.kind}_{self.view}_{self.driver.replace('/', '-')}_{self.session}"
 
 
-def discover(split, root=ROOT):
+def discover(split, root=ROOT, distraction_view="face"):
     root = Path(root)
     found = []
     for driver in DMD_SPLIT[split]:
@@ -61,11 +62,14 @@ def discover(split, root=ROOT):
         for kind in ("drowsiness", "distraction"):
             base = root / "data/dmd/prepared" / kind / "dmd" / group / subject
             for video in sorted(base.glob("s*/*.mp4")):
+                view = "body" if video.name.endswith("_rgb_body.mp4") else "face"
+                if view != (distraction_view if kind == "distraction" else "face"):
+                    continue
                 session = video.parent.name
                 notes_dir = root / f"data/dmd/inspection/dmd-dataset-{kind}-{group}-{subject}/dmd"
                 notes = list(notes_dir.glob(f"{group}/{subject}/{session}/*_ann_{kind}.json"))
                 if notes:
-                    found.append(Recording(kind, driver, session, video, notes[0]))
+                    found.append(Recording(kind, driver, session, video, notes[0], view))
     return found
 
 
@@ -160,8 +164,10 @@ def load_rows(rec, config, cache_dir, max_seconds=None, refresh=False):
     return rows
 
 
-def evaluate(split, config, cache_dir, max_seconds=None, refresh=False, root=ROOT):
-    recordings = discover(split, root)
+def evaluate(
+    split, config, cache_dir, max_seconds=None, refresh=False, root=ROOT, distraction_view="face"
+):
+    recordings = discover(split, root, distraction_view)
     buckets = {
         s: {m: {"gt": [], "pred": [], "events": []} for m in ms} for s, ms in METHODS.items()
     }
@@ -198,7 +204,12 @@ def evaluate(split, config, cache_dir, max_seconds=None, refresh=False, root=ROO
                     alerts = offline_alerts(times, pred, config["alerts"][head])
                     alerts = [a for a in alerts if a["label"] in ALERTABLE[stream]]
                 bucket["events"].append(event_metrics(alerts, mapped, duration))
-    report = {"split": split, "recordings": per_recording, "streams": {}}
+    report = {
+        "split": split,
+        "distraction_view": distraction_view,
+        "recordings": per_recording,
+        "streams": {},
+    }
     ordered = sorted(latency)
     if ordered:
         report["latency_ms"] = {
@@ -223,7 +234,7 @@ def _fmt(value, spec=".3f"):
 
 def markdown(report):
     head = "| Stream | Method | Macro-F1 | Accuracy | Unknown | Event recall | Median time to alert (s) | False alerts/h |"
-    lines = [f"## DMD {report['split']} split", "", head, "| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |"]
+    lines = [f"## DMD {report['split']} split (distraction camera: {report['distraction_view']})", "", head, "| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |"]
     for stream, methods in report["streams"].items():
         for method, m in methods.items():
             f, e = m["frames"], m["events"] or {}
@@ -245,13 +256,16 @@ def main():
     parser.add_argument("--config", default=str(ROOT / "configs/final_pipeline.json"))
     parser.add_argument("--fps", type=float, default=2.0, help="inference samples per second")
     parser.add_argument("--max-seconds", type=float)
+    parser.add_argument("--view", choices=["face", "body"], default="face", help="distraction camera")
     parser.add_argument("--refresh", action="store_true", help="re-run models, ignore cache")
     args = parser.parse_args()
     config = json.loads(Path(args.config).read_text())
     config["inference_fps"] = args.fps
-    tag = f"_{args.max_seconds:g}s" if args.max_seconds else ""
+    tag = (f"_{args.max_seconds:g}s" if args.max_seconds else "") + f"_{args.view}"
     cache = ROOT / "results/final_eval/cache" / f"{args.split}_{args.fps:g}fps{tag}"
-    report = evaluate(args.split, config, cache, args.max_seconds, args.refresh)
+    report = evaluate(
+        args.split, config, cache, args.max_seconds, args.refresh, distraction_view=args.view
+    )
     out = ROOT / "results/final_eval"
     out.mkdir(parents=True, exist_ok=True)
     stamp = time.strftime("%Y%m%d-%H%M%S")

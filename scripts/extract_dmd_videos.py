@@ -22,9 +22,8 @@ def main():
     wanted = tuple(f"_rgb_{v}.mp4" for v in args.views)
     for archive in archives:
         kind = "drowsiness" if "drowsiness" in archive.name else "distraction"
-        # drowsiness: face view only (eyes/mouth); distraction: body view only
-        views = ("_rgb_face.mp4",) if kind == "drowsiness" else ("_rgb_body.mp4",)
-        views = tuple(v for v in views if v in wanted)
+        # drowsiness: face view only (eyes/mouth); distraction: every requested view
+        views = ("_rgb_face.mp4",) if kind == "drowsiness" else wanted
         print("scan", archive.name, flush=True)
         with tarfile.open(archive, "r|gz") as tar:
             for member in tar:

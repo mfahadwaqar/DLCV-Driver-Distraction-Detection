@@ -4,13 +4,38 @@
   "max_width": 960,
   "fallback_fps": 25.0,
   "face_model": "data/models/face_landmarker.task",
-  "yawn_min_confidence": 0.7,
+  "yawn_min_confidence": 0.5,
   "alert_on_unreliable": false,
-  "rules": {"ear": 0.2, "mar": 0.5, "pitch": 20.0, "yaw": 30.0, "persist_seconds": 1.0},
+  "rules": {
+    "ear": 0.15,
+    "mar": 0.3,
+    "pitch": 30.0,
+    "yaw": 22.0,
+    "persist_seconds": 0.0
+  },
   "fusion": {},
   "alerts": {
-    "distraction": {"persist_seconds": 1.0, "max_gap_seconds": 0.75, "min_confidence": 0.0},
-    "drowsiness": {"persist_seconds": 1.0, "max_gap_seconds": 0.75, "min_confidence": 0.0}
+    "distraction": {
+      "persist_seconds": 1.0,
+      "max_gap_seconds": 0.75,
+      "min_confidence": 0.0
+    },
+    "drowsiness": {
+      "persist_seconds": 1.0,
+      "max_gap_seconds": 0.75,
+      "min_confidence": 0.0
+    }
   },
-  "dmd_split": {"dev": ["gA/1"], "test": ["gA/5", "gB/6"]}
+  "dmd_split": {
+    "dev": [
+      "gA/1"
+    ],
+    "test": [
+      "gA/5",
+      "gB/6"
+    ]
+  },
+  "pose_baseline_seconds": 30,
+  "drowsiness_evidence": "either",
+  "tuning_note": "rules, evidence mode and yawn confidence tuned on DMD dev driver gA/1 only (src/eval/tune_dev.py)"
 }

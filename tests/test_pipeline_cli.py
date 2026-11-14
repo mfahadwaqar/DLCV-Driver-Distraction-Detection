@@ -145,3 +145,42 @@ def test_pose_baseline_ignores_constant_offset_but_sees_a_drop():
     assert max(abs(x) for x in states[3:]) < 1e-6
     v = {**base, "pitch": -65.0, "yaw": 5.0}  # sudden 30 deg drop
     assert pipe._relative_pose(10.0, v)["pitch"] < -20
+
+
+def test_rule_gap_limit_follows_the_sampling_interval():
+    from src.pipeline.observe import Pipeline
+
+    pipe = Pipeline(None, {**CONFIG, "inference_fps": 2.0})
+    assert pipe.rules.t.max_gap_seconds >= 2.5 / 2.0  # 0.5 s samples must not look like gaps
+    fast = Pipeline(None, {**CONFIG, "inference_fps": 10.0})
+    assert fast.rules.t.max_gap_seconds >= 0.5
+
+
+def test_absurd_fps_metadata_uses_fallback(tmp_path, monkeypatch):
+    video = write_video(tmp_path / "v.mp4", frames=20)
+    real = cv2.VideoCapture
+
+    class Thousand:
+        def __init__(self, *a):
+            self.cap = real(*a)
+
+        def get(self, prop):
+            return 1000.0 if prop == cv2.CAP_PROP_FPS else self.cap.get(prop)
+
+        def __getattr__(self, name):
+            return getattr(self.cap, name)
+
+    monkeypatch.setattr(cv2, "VideoCapture", Thousand)
+    result = analyze(video, tmp_path / "out", CONFIG, backend=FakeBackend(faces=[face()]))
+    assert result.summary["fps_assumed"] is True and result.summary["fps"] == 25.0
+
+
+def test_video_handle_released_when_a_step_fails(tmp_path):
+    class Exploding(FakeBackend):
+        def predict(self, rgb, boxes):
+            raise RuntimeError("model failure")
+
+    video = write_video(tmp_path / "v.mp4", frames=10)
+    with pytest.raises(RuntimeError):
+        analyze(video, tmp_path / "out", CONFIG, backend=Exploding(faces=[face()]))
+    video.unlink()  # fails on Windows if the capture handle were still open

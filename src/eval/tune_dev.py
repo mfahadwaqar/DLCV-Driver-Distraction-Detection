@@ -35,14 +35,17 @@ def main():
     best["yaw"], best["persist_seconds"] = float(gaze[0][1]), gaze[0][2]
     best["baseline"] = gaze[0][3]
     drowsy = []
-    for ear, mar, pitch in itertools.product(
-        (0.15, 0.18, 0.2, 0.22, 0.25, 0.28), (0.3, 0.4, 0.5, 0.6), (15.0, 20.0, 30.0)
+    for ear, mar, pitch, perclos in itertools.product(
+        (0.15, 0.18, 0.2, 0.22, 0.25, 0.28),
+        (0.3, 0.4, 0.5, 0.6),
+        (20.0, 30.0),
+        (0.4, 0.7, 1.0),  # 1.0 effectively switches the PERCLOS rule off
     ):
-        cfg = with_rules(base, ear=ear, mar=mar, pitch=pitch, **best)
-        drowsy.append((score(cfg, "drowsiness", "b1"), ear, mar, pitch))
+        cfg = with_rules(base, ear=ear, mar=mar, pitch=pitch, perclos=perclos, **best)
+        drowsy.append((score(cfg, "drowsiness", "b1"), ear, mar, pitch, perclos))
     drowsy.sort(reverse=True)
     print("drowsiness B1 top:", drowsy[:5])
-    best.update(ear=drowsy[0][1], mar=drowsy[0][2], pitch=drowsy[0][3])
+    best.update(ear=drowsy[0][1], mar=drowsy[0][2], pitch=drowsy[0][3], perclos=drowsy[0][4])
     print("BEST", json.dumps(best))
     (Path(ROOT) / "results/final_eval/tuned_rules_dev.json").write_text(json.dumps(best, indent=2))
 

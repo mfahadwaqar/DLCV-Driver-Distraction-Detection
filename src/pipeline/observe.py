@@ -76,7 +76,15 @@ def drowsiness_decision(face_found, predictions, rules_state, yawn_min_confidenc
 class Pipeline:
     def __init__(self, backend, config):
         self.backend, self.cfg = backend, config
-        self.rules = TemporalRules(replace(Thresholds(), **config.get("rules", {})))
+        thresholds = replace(Thresholds(), **config.get("rules", {}))
+        if config.get("inference_fps"):
+            # A gap limit shorter than the sampling interval would reset persistence and
+            # PERCLOS on every sample.
+            thresholds = replace(
+                thresholds,
+                max_gap_seconds=max(thresholds.max_gap_seconds, 2.5 / config["inference_fps"]),
+            )
+        self.rules = TemporalRules(thresholds)
         self.fusion = FusionConfig(**config.get("fusion", {}))
         self.trackers = {
             head: AlertTracker(**config["alerts"][head]) for head in ("distraction", "drowsiness")

@@ -127,6 +127,8 @@ def main():
     rows = read_manifest(args.frames)
     train_rows = [r for r in rows if r["driver"] != args.holdout]
     held_rows = [r for r in rows if r["driver"] == args.holdout]
+    if args.holdout and not held_rows:
+        raise SystemExit(f"--holdout {args.holdout!r} matches no driver in the manifest")
     dmd_train = [(r["full"], r["label"]) for r in train_rows]
     sf_train = state_farm_items(args.sf_root, args.sf_splits, "train", args.sf_per_class, args.seed)
     sf_val = state_farm_items(args.sf_root, args.sf_splits, "val", 120, args.seed)

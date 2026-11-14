@@ -114,43 +114,46 @@ def analyze(source, out_dir, config, backend=None, max_seconds=None):
                 cap.release()
                 raise ValueError(f"Cannot open video: {source}")
             fps = cap.get(cv2.CAP_PROP_FPS)
-            if not math.isfinite(fps) or fps <= 0:
+            if not math.isfinite(fps) or not 1 <= fps <= 240:
                 fps, fps_assumed = config["fallback_fps"], True
             stride = max(1, round(fps / config["inference_fps"]))
             limit = math.ceil(max_seconds * fps) if max_seconds else None
             active, index, last_obs, last_t, writer = {}, 0, None, 0.0, None
             annotated = out_dir / "annotated.mp4" if render else None
-            while limit is None or index < limit:
-                ok, frame = cap.read()
-                if not ok:
-                    break
-                frame = _resize(frame, config["max_width"])
-                t = index / fps
-                if index % stride == 0:
-                    last_obs = pipeline.step(frame, t)
-                    rows.append(last_obs)
-                    events += last_obs["events"]
-                    _update_active(active, last_obs["events"])
-                    last_t = t
-                if not render:
+            try:
+                while limit is None or index < limit:
+                    ok, frame = cap.read()
+                    if not ok:
+                        break
+                    frame = _resize(frame, config["max_width"])
+                    t = index / fps
+                    if index % stride == 0:
+                        last_obs = pipeline.step(frame, t)
+                        rows.append(last_obs)
+                        events += last_obs["events"]
+                        _update_active(active, last_obs["events"])
+                        last_t = t
+                    if not render:
+                        index += 1
+                        continue
+                    draw(frame, last_obs, active)
+                    if writer is None:
+                        writer = cv2.VideoWriter(
+                            str(annotated),
+                            cv2.VideoWriter_fourcc(*"mp4v"),
+                            fps,
+                            (frame.shape[1], frame.shape[0]),
+                        )
+                    writer.write(frame)
                     index += 1
-                    continue
-                draw(frame, last_obs, active)
-                if writer is None:
-                    writer = cv2.VideoWriter(
-                        str(annotated),
-                        cv2.VideoWriter_fourcc(*"mp4v"),
-                        fps,
-                        (frame.shape[1], frame.shape[0]),
-                    )
-                writer.write(frame)
-                index += 1
-            cap.release()
+            finally:
+                cap.release()  # also on errors, so no handle or half-written file stays open
+                if writer is not None:
+                    writer.release()
             if not rows:
                 raise ValueError("No frames decoded from video")
             events += pipeline.close(last_t)
             if render:
-                writer.release()
                 _reencode(annotated)
     finally:
         if own_backend:

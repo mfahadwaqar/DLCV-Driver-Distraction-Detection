@@ -149,12 +149,14 @@ def replay(rows, config):
     return out
 
 
-def load_rows(rec, config, cache_dir, max_seconds=None, refresh=False):
+def load_rows(rec, config, cache_dir, max_seconds=None, refresh=False, require_cache=False):
     from src.pipeline.cli import analyze
 
     cache = Path(cache_dir) / f"{rec.key}.json"
     if cache.is_file() and not refresh:
         return json.loads(cache.read_text())
+    if require_cache:
+        raise FileNotFoundError(f"Missing cached observations: {cache}")
     with tempfile.TemporaryDirectory() as tmp:
         result = analyze(
             rec.video, Path(tmp) / "run", {**config, "write_video": False}, max_seconds=max_seconds
@@ -175,6 +177,7 @@ def evaluate(
     distraction_view="face",
     drivers=None,
     kinds=("drowsiness", "distraction"),
+    require_cache=False,
 ):
     recordings = discover(split, root, distraction_view, drivers, kinds)
     buckets = {
@@ -182,7 +185,9 @@ def evaluate(
     }
     latency, per_recording = [], []
     for rec in recordings:
-        rows = replay(load_rows(rec, config, cache_dir, max_seconds, refresh), config)
+        rows = replay(
+            load_rows(rec, config, cache_dir, max_seconds, refresh, require_cache), config
+        )
         if not rows:
             continue
         times = [r["t"] for r in rows]
@@ -211,7 +216,7 @@ def evaluate(
                     alerts = proposed_alerts(rows, head, False)
                 else:
                     alerts = offline_alerts(times, pred, config["alerts"][head])
-                    alerts = [a for a in alerts if a["label"] in ALERTABLE[stream]]
+                alerts = [a for a in alerts if a["label"] in ALERTABLE[stream]]
                 bucket["events"].append(event_metrics(alerts, mapped, duration))
     report = {
         "split": split,

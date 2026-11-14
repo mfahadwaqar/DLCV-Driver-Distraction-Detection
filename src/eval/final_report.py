@@ -40,7 +40,7 @@ def main():
     config["inference_fps"] = 2.0
     tables = {"zero_shot": {}, "folds": {}}
     for group, (cache, drivers) in ZERO.items():
-        report = evaluate("dev" if group == "dev" else "test", config, CACHE / cache, drivers=drivers)
+        report = evaluate("dev" if group == "dev" else "test", config, CACHE / cache, drivers=drivers, require_cache=True)
         tables["zero_shot"][group] = {
             "latency_ms": report.get("latency_ms"),
             "drowsiness": {m: row(report, "drowsiness", m) for m in ("b1", "proposed")},
@@ -49,7 +49,7 @@ def main():
         }
     for driver, (split, cache) in FOLDS.items():
         cfg = {**config, "distraction_model_dir": "fine-tuned"}  # decisions only; cache holds outputs
-        report = evaluate(split, cfg, CACHE / cache, drivers=[driver], kinds=("distraction",))
+        report = evaluate(split, cfg, CACHE / cache, drivers=[driver], kinds=("distraction",), require_cache=True)
         tables["folds"][driver] = {m: row(report, "action", m) for m in ("b2", "proposed")}
     out = ROOT / "results/final_eval"
     (out / "final_tables.json").write_text(json.dumps(tables, indent=2, default=float))

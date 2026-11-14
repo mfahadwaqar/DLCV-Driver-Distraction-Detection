@@ -136,3 +136,11 @@ def test_every_label_in_the_downloaded_annotations_is_mapped():
         for interval in load_intervals(path):
             for stream in streams:
                 to_project_label(interval.label, stream)  # must not raise
+
+
+def test_missing_cache_is_an_error_not_a_silent_rerun(tmp_path):
+    from src.eval.dmd_run import Recording, load_rows
+
+    rec = Recording("drowsiness", "gA/5", "s5", tmp_path / "v.mp4", tmp_path / "a.json")
+    with pytest.raises(FileNotFoundError):
+        load_rows(rec, {}, tmp_path / "cache", require_cache=True)

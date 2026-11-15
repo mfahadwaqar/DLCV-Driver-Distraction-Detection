@@ -22,15 +22,30 @@ frontal "face" camera, sampled at 2 frames/s on CPU. DMD is car-cab footage, not
 | Driver group | Method | Macro-F1 | Event recall | Median time to alert | False alerts / h |
 | --- | --- | ---: | ---: | ---: | ---: |
 | Dev gA/1 (tuned here) | B1 EAR/MAR rules | 0.724 | 0.80 | 1.2 s | 19.6 |
-| Dev gA/1 (tuned here) | **Proposed** | **0.840** | 1.00 | 1.2 s | 19.6 |
+| Dev gA/1 (tuned here) | **Proposed** | **0.889** | 1.00 | 1.2 s | 19.6 |
 | **Unseen gA/5 + gB/6** | B1 EAR/MAR rules | 0.768 | 0.38 | 1.7 s | 10.0 |
-| **Unseen gA/5 + gB/6** | **Proposed** | **0.788** | 0.46 | 2.3 s | 10.0 |
+| **Unseen gA/5 + gB/6** | **Proposed** | **0.883** | 0.62 | 1.6 s | 10.0 |
 
-Proposed = trained eye/yawn models OR the landmark rule. The tuned rules are plain per-frame
-thresholds: the dev search tested persistence (0.5 s) and PERCLOS and rejected both. On unseen
-drivers the gain over the rule baseline is small (+0.02 macro-F1, within noise) and event recall is
-only 46%: the thresholds tuned on one driver transfer imperfectly. Head nodding has no DMD ground truth, so it is
-implemented (pitch relative to a rolling baseline) but not scored.
+Proposed = eyes closed from the trained eye model OR the eye-opening rule; yawning from the trained
+yawn model only; a yawn outranks "eyes closed" when both are present (eyes squint during a yawn).
+The tuned rules are plain per-frame thresholds: the dev search tested persistence (0.5 s) and PERCLOS
+and rejected both. Head nodding has no DMD ground truth, so it is implemented (pitch relative to a
+rolling baseline) but not scored. Unseen-driver event recall is 62%: roughly one event in three is still
+missed, and the thresholds tuned on one driver transfer imperfectly.
+
+**Independent check on a different camera (T4):** the 52 held-out YawDD videos (14 unseen drivers, a
+mirror-mounted camera, with normal, talking and yawning recordings), scored against the YawDD+ frame
+labels:
+
+| Method | Yawn F1 | Yawn events caught | False alerts / h |
+| --- | ---: | ---: | ---: |
+| Mouth-opening rule only (B1) | 0.717 | 20 / 28 | 5.6 |
+| Trained yawn model only | 0.912 | 24 / 28 | 0.0 |
+| **Proposed (final)** | **0.912** | **24 / 28** | **0.0** |
+
+The first version of the pipeline scored only 0.702 here (17 / 28 events) because "eyes closed"
+outranked "yawning" and the mouth rule fired on 4% of talking frames; the final decision rule fixes
+both (Disclosures 5). On this camera the trained yawn model carries the result.
 
 ## Gaze off road (head orientation)
 
@@ -61,7 +76,8 @@ alert classes on 15 Nov (see Disclosures 4); the model did not change.
 a moderate one (about 0.55). The fusion layer (object boxes, second-person rule) does
 **not** improve macro-F1 over the plain fine-tuned network (0.543 vs 0.560); it lowers false
 alerts, at some cost in recall. The proposal's success criterion (beat both baselines on
-macro-F1) is therefore only directionally met for drowsiness (+0.02, within noise) and clearly met
+macro-F1) is therefore met for drowsiness (0.883 vs 0.768 for the rule baseline on unseen drivers, after the
+choices disclosed below) and clearly met
 against the original distraction model, but not against a distraction baseline fine-tuned the same
 way. On the two drivers nothing was tuned on, the distraction means are 0.554 (plain) and 0.542 (proposed).
 
@@ -83,6 +99,28 @@ way. On the two drivers nothing was tuned on, the distraction means are 0.554 (p
   to those camera positions; the fine-tuned model over-predicts "Passenger". 3MDAD labels are also
   coarse sequence-level labels, so part of the error is label noise, but the result still shows the
   distraction head does not transfer to an unseen camera angle without adapting to it.
+
+## Robustness to damaged input (T5)
+
+DMD unseen drivers (gA/5 + gB/6, 3 minutes each, frontal camera), the same pipeline with synthetic damage
+applied to every frame. Drowsiness only; "Unknown" means the system declined to guess.
+
+| Condition | B1 rules macro-F1 | Proposed macro-F1 | Unknown | False alerts / h |
+| --- | ---: | ---: | ---: | ---: |
+| Clean (re-encoded) | 0.773 | 0.852 | 0.00 | 10.0 |
+| Dark (25% brightness) | 0.786 | 0.815 | 0.00 | 10.0 |
+| Low resolution (1/5) | 0.757 | 0.848 | 0.00 | 10.0 |
+| Grayscale (infrared-like) | 0.773 | **0.892** | 0.00 | 10.0 |
+| Heavy noise (sigma 25) | 0.791 | 0.556 | 0.00 | 10.0 |
+| Heavy blur (sigma 6) | 0.631 | **0.300** | 0.00 | **200.6** |
+| Rotated 90 degrees | 0.751 | **0.127** | 0.02 | **110.3** |
+| Face covered | n/a | n/a | **1.00** | 0.0 |
+
+- Holds up under dimming, low resolution and grayscale (so an infrared-style input is not a problem for this
+  head), and never labels a frame with no face (it says Unknown; zero no-face frames got a label).
+- **Fails badly under heavy blur, heavy noise and rotation:** the trained eye and yawn models then produce many
+  false alerts, while the landmark rules (B1) are barely affected. There is no image-quality or head-roll gate yet.
+  A phone or webcam clip that is badly out of focus, very grainy or sideways would give wrong alerts.
 
 ## Cost
 
@@ -112,7 +150,14 @@ landmarks, three classifiers and YOLO. About 9 samples/s; the demo samples at 5 
    3MDAD results showed passenger is weak everywhere, "Talking to passenger" was made display-only. The
    scored alert classes are now phone and drinking. This is a design decision made after seeing results.
 
-Because of 1-4, treat the unseen-driver rows as a good estimate, not a pristine blind test.
+5. **Yawning rule changed after the YawDD video test (15 Nov).** The first T4 run showed the rule branch hurting
+   yawning (0.70 vs 0.91 for the model alone). Four variants were replayed on cached outputs of three datasets;
+   "yawning from the model only, and outranking eyes closed" was best on the dev driver (0.84 to 0.89) and was
+   then confirmed on the unseen DMD drivers (0.79 to 0.88) and on YawDD (0.70 to 0.91). Both of those had been
+   seen before the change, so the improvement there is partly selected. The earlier first-run YawDD and stress
+   numbers are kept in the test log.
+
+Because of 1-5, treat the unseen-driver rows as a good estimate, not a pristine blind test.
 
 ## What does not work / limits
 
@@ -124,7 +169,7 @@ Because of 1-4, treat the unseen-driver rows as a good estimate, not a pristine 
 - The fine-tuned model does **not** generalise to the 3MDAD cameras (side/wide and frontal-oblique): macro-F1 0.18 on its 8 held-out drivers, about as bad as the original (0.20). It works on the cameras it was trained on (State Farm, DMD frontal) and fails on a new camera angle. See "Additional held-out tests".
 - Glasses/low-light robustness (E3) and an augmentation ablation (E2) were not run.
 - Head yaw/pitch are head orientation, not eye gaze. A mirror check cannot be told from a side glance.
-- No eye-crop quality or landmark-coverage gate: with glasses, low light or a bad crop the pipeline can still report a confident "Alert".
+- No image-quality or head-roll gate: heavy blur, heavy noise or a sideways face makes the trained models give false alerts (T5). Glasses were not tested.
 - Timestamps use the container's average frame rate; variable-frame-rate phone video can shift alert times.
 - The driver is the largest detected face; a passenger leaning toward the camera can be taken for the driver.
 - Several quantities rest on very few events (for example 13-17 events per group); treat differences of a few points as noise.

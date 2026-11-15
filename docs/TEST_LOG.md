@@ -44,3 +44,26 @@ Results: `results/testing/t2t3_20261115-191319/`.
 
 - T2: the fine-tuned model is better on State Farm test (+9.7 macro-F1, passenger F1 0.22 to 0.54, phone recall 0.70 to 0.87). The earlier claim that fine-tuning cost State Farm accuracy came from a 600-image validation subset and was wrong for the full test.
 - T3: both models fail on 3MDAD. By camera (original / fine-tuned): side/wide RGB1 0.263 / 0.198, frontal-oblique RGB2 0.121 / 0.143. The fine-tuned model sends most phone and other images to "Passenger". Cause is camera shift (plus coarse 3MDAD labels); not tuned afterwards.
+
+## 2026-11-15: T4 YawDD video test and T5 stress test (commits up to 256b2f1)
+
+Run by the agent on CPU: `python -m src.eval.system_tests yawdd|stress`. Results:
+`results/testing/t4_yawdd_*` and `t5_stress_*` (two runs each: first the pre-fix config, then the final config).
+
+**T4 (52 held-out YawDD videos, yawn frame labels from YawDD+, 2 samples/s):**
+
+| Config | Method | Yawn F1 | Events caught | False alerts/h |
+| --- | --- | ---: | ---: | ---: |
+| first run (rule branch active) | proposed | 0.702 | 17 / 28 | 5.6 |
+| first run | mouth rule only / model only | 0.717 / 0.912 | 20 / 28 / 24 / 28 | 5.6 / 0.0 |
+| **final (yawn from model only, yawn outranks eyes)** | proposed | **0.912** | **24 / 28** | **0.0** |
+
+Diagnosis of the first run: of 191 true yawn frames, 45 were labelled Eyes closed (priority) and 15 Alert; the
+mouth rule fired on 44 of 1,050 talking frames (4.2%) versus 4 (0.4%) for the model. Variants replayed on cached
+outputs (dev gA/1 / DMD unseen / YawDD yawn F1): current 0.840 / 0.788 / 0.702; yawn from model 0.840 / 0.788 /
+0.793; model + yawn first (adopted) 0.889 / 0.883 / 0.912; all model-only + yawn first 0.786 / 0.858 / 0.912.
+
+**T5 (DMD gA/5 + gB/6 with synthetic damage), final config:** see the table in `FINAL_RESULTS.md`. Fine under dark,
+low resolution and grayscale; fails under heavy blur (F1 0.30, 200 false alerts/h), heavy noise (0.56) and 90
+degree rotation (0.13, 110 false alerts/h); face covered gives Unknown. In the first (pre-fix) run the same
+conditions scored: blur 0.372, noise 0.751, rotated 0.270, grayscale 0.816.

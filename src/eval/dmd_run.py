@@ -32,7 +32,7 @@ RAW_TO_PROJECT = {
     "Talking to passenger": "Talking to passenger",
 }
 ALERTABLE = {
-    "action": {"Cell Phone Usage", "Eating or drinking", "Talking to passenger"},  # Other object is shown, never alerted
+    "action": {"Cell Phone Usage", "Eating or drinking"},  # Other object and passenger are shown, never alerted
     "drowsiness": {"Eyes closed", "Yawning"},
     "gaze": {"Gaze off road"},
 }

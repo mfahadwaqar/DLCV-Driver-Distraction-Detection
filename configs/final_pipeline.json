@@ -43,8 +43,9 @@
   "drowsiness_evidence": "either",
   "tuning_note": "rules, evidence mode and yawn confidence tuned on DMD dev driver gA/1 only (src/eval/tune_dev.py)",
   "no_alert_labels": [
-    "Other object"
+    "Other object",
+    "Talking to passenger"
   ],
   "distraction_model_dir": "results/dmd_kaggle/dmd_finetune/sf50_all/model",
-  "frozen_note": "Re-frozen Nov 14 after a reviewer found the rule gap limit was shorter than the 2 fps sample interval (persistence/PERCLOS never ran in earlier evaluations). Rules re-tuned on DMD driver gA/1 only; fusion tuned on the gA/1 held-out fold; gA/5 and gB/6 not used for any choice (their outputs had already been seen once before this re-freeze)."
+  "frozen_note": "Re-frozen Nov 14 after a reviewer found the rule gap limit was shorter than the 2 fps sample interval (persistence/PERCLOS never ran in earlier evaluations). Rules re-tuned on DMD driver gA/1 only; fusion tuned on the gA/1 held-out fold; gA/5 and gB/6 not used for any choice (their outputs had already been seen once before this re-freeze). Nov 15: Talking to passenger is shown but no longer alerted (weak on every test set)."
 }

@@ -184,3 +184,29 @@ def test_video_handle_released_when_a_step_fails(tmp_path):
     with pytest.raises(RuntimeError):
         analyze(video, tmp_path / "out", CONFIG, backend=Exploding(faces=[face()]))
     video.unlink()  # fails on Windows if the capture handle were still open
+
+
+def _passenger_run(no_alert):
+    from src.pipeline.observe import Pipeline
+
+    cfg = {**CONFIG, "no_alert_labels": no_alert, "fusion": {"classifier_reliable_prob": 0.5}}
+    pipe = Pipeline(None, cfg)
+    preds = {
+        **SAFE,
+        "distraction": {"label": 5, "name": "Talking to passenger", "confidence": 0.95,
+                        "probabilities": [0.01, 0.01, 0.01, 0.02, 0.95]},
+    }
+    people = [
+        {"name": "person", "box": [100, 50, 400, 450], "confidence": 0.9, "track_id": None},
+        {"name": "person", "box": [500, 60, 760, 430], "confidence": 0.8, "track_id": None},
+    ]
+    values = {"ear": 0.3, "mar": 0.1, "pitch": 0.0, "yaw": 0.0}
+    events = []
+    for i in range(12):
+        events += pipe.decide(i * 0.5, True, values, preds, people)["events"]
+    return [e for e in events if e["head"] == "distraction"]
+
+
+def test_passenger_can_be_shown_but_never_alerted():
+    assert any(e["label"] == "Talking to passenger" for e in _passenger_run([]))
+    assert _passenger_run(["Other object", "Talking to passenger"]) == []

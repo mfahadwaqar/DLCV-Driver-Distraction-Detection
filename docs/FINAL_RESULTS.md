@@ -45,13 +45,17 @@ This measures head turn, not eye gaze.
 | Fine-tuned ResNet18, plain (B2) | gA/1, gA/5, gB/6 | 0.573, 0.586, 0.521 (mean **0.560**) |
 | Fine-tuned + fusion (proposed) | gA/1, gA/5, gB/6 | 0.543, 0.563, 0.521 (mean **0.543**) |
 
-Alerts (phone, drinking, passenger only; "Other object" is shown, never alerted):
+Alerts (phone and drinking only; "Other object" and "Talking to passenger" are shown but never alerted):
 
 | Held-out driver | Method | Event recall | False alerts / h |
 | --- | --- | ---: | ---: |
-| gA/1 (dev) | plain / proposed | 0.47 / 0.35 | 9.6 / 0.0 |
-| gA/5 | plain / proposed | 0.60 / 0.60 | 5.0 / 0.0 |
-| gB/6 | plain / proposed | 0.42 / 0.33 | 36.4 / 18.2 |
+| gA/1 (dev) | plain / proposed | 0.50 / 0.50 | 0.0 / 0.0 |
+| gA/5 | plain / proposed | 0.60 / 0.60 | 0.0 / 0.0 |
+| gB/6 | plain / proposed | 0.83 / 0.67 | 36.4 / 18.2 |
+
+Event recall counts 4-6 events per driver here, so one missed event moves it by 0.17-0.25. These figures are
+higher than in the earlier version of this table only because passenger events were removed from the scored
+alert classes on 15 Nov (see Disclosures 4); the model did not change.
 
 **Honest reading.** Fine-tuning on the target camera turned a useless classifier (0.04) into
 a moderate one (about 0.55). The fusion layer (object boxes, second-person rule) does
@@ -104,7 +108,11 @@ landmarks, three classifiers and YOLO. About 9 samples/s; the demo samples at 5 
    After the fix the rules were re-tuned on gA/1 only (persistence 0, PERCLOS off, yaw 15 degrees)
    and the tables regenerated. The gA/5 and gB/6 outputs had already been seen once before this.
 
-Because of 1-3, treat the unseen-driver rows as a good estimate, not a pristine blind test.
+4. **Passenger alerts removed (15 Nov).** After the State Farm test (passenger F1 0.54), DMD (about 0.0-0.2) and
+   3MDAD results showed passenger is weak everywhere, "Talking to passenger" was made display-only. The
+   scored alert classes are now phone and drinking. This is a design decision made after seeing results.
+
+Because of 1-4, treat the unseen-driver rows as a good estimate, not a pristine blind test.
 
 ## What does not work / limits
 

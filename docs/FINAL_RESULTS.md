@@ -61,6 +61,25 @@ macro-F1) is therefore only directionally met for drowsiness (+0.02, within nois
 against the original distraction model, but not against a distraction baseline fine-tuned the same
 way. On the two drivers nothing was tuned on, the distraction means are 0.554 (plain) and 0.542 (proposed).
 
+## Additional held-out tests (15 Nov, never used for any choice)
+
+| Test | Original State Farm model | Fine-tuned model (shipped default) |
+| --- | ---: | ---: |
+| State Farm test, 4,831 images, 5 unseen drivers: macro-F1 | 0.692 | **0.789** |
+| State Farm test: accuracy | 0.769 | **0.848** |
+| State Farm test: passenger F1 / phone recall | 0.22 / 0.70 | **0.54 / 0.87** |
+| 3MDAD test, 3,520 images, 8 unseen drivers, two cameras: macro-F1 | 0.202 | 0.180 |
+| 3MDAD test: accuracy | 0.310 | 0.215 |
+
+- Fine-tuning on DMD with State Farm replay did **not** cost State Farm accuracy; on the full held-out
+  State Farm test it improved it by about 10 macro-F1 points (the 600-image validation sample used
+  during training had suggested a drop; the full test is the better evidence). The State Farm test
+  drivers were never used for training or selection.
+- On 3MDAD both models are near chance level (36% of test images are phone). Neither generalises
+  to those camera positions; the fine-tuned model over-predicts "Passenger". 3MDAD labels are also
+  coarse sequence-level labels, so part of the error is label noise, but the result still shows the
+  distraction head does not transfer to an unseen camera angle without adapting to it.
+
 ## Cost
 
 CPU (no GPU), per processed sample: p50 110-115 ms, p95 170-210 ms, whole pipeline including
@@ -94,7 +113,7 @@ Because of 1-3, treat the unseen-driver rows as a good estimate, not a pristine 
 - Three drivers, one car and one camera set-up: nothing here shows truck-cab or other-camera performance.
   The original State Farm model remains selectable (`--distraction-model original`) for State Farm-style
   side-view photos; the default model is tuned for the frontal dashcam.
-- Fine-tuning costs State Farm accuracy (validation macro-F1 0.85 -> about 0.75).
+- The fine-tuned model does **not** generalise to the 3MDAD cameras (side/wide and frontal-oblique): macro-F1 0.18 on its 8 held-out drivers, about as bad as the original (0.20). It works on the cameras it was trained on (State Farm, DMD frontal) and fails on a new camera angle. See "Additional held-out tests".
 - Glasses/low-light robustness (E3) and an augmentation ablation (E2) were not run.
 - Head yaw/pitch are head orientation, not eye gaze. A mirror check cannot be told from a side glance.
 - No eye-crop quality or landmark-coverage gate: with glasses, low light or a bad crop the pipeline can still report a confident "Alert".

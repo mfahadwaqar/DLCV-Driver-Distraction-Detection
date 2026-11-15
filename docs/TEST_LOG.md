@@ -29,3 +29,18 @@ Per-class detail worth knowing:
 Conclusion: the frozen models wired into the pipeline reproduce their documented test results exactly.
 These are single-image benchmarks on the home datasets; they do not describe other cameras (see
 `FINAL_RESULTS.md` for DMD) or temporal alert behaviour.
+
+## 2026-11-15: T2 retention and T3 cross-camera tests (commit 2c62743 + src/eval/image_test.py)
+
+Run by the agent on CPU: `python -m src.eval.image_test` (inference only, `test` split only).
+Results: `results/testing/t2t3_20261115-191319/`.
+
+| Test | Data | Model | Macro-F1 | Accuracy |
+| --- | --- | --- | ---: | ---: |
+| T2 (sanity + retention) | State Farm test, 4,831 images, 5 drivers | original | **0.6916** (reproduces T1 exactly) | 0.7694 |
+| T2 | State Farm test | fine-tuned (`sf50_all`) | **0.7891** | 0.8483 |
+| T3 (fresh) | 3MDAD test, 3,520 images, 8 drivers, 2 cameras | original | 0.2025 | 0.3097 |
+| T3 (fresh) | 3MDAD test | fine-tuned (`sf50_all`) | 0.1802 | 0.2151 |
+
+- T2: the fine-tuned model is better on State Farm test (+9.7 macro-F1, passenger F1 0.22 to 0.54, phone recall 0.70 to 0.87). The earlier claim that fine-tuning cost State Farm accuracy came from a 600-image validation subset and was wrong for the full test.
+- T3: both models fail on 3MDAD. By camera (original / fine-tuned): side/wide RGB1 0.263 / 0.198, frontal-oblique RGB2 0.121 / 0.143. The fine-tuned model sends most phone and other images to "Passenger". Cause is camera shift (plus coarse 3MDAD labels); not tuned afterwards.

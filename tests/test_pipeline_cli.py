@@ -210,3 +210,23 @@ def _passenger_run(no_alert):
 def test_passenger_can_be_shown_but_never_alerted():
     assert any(e["label"] == "Talking to passenger" for e in _passenger_run([]))
     assert _passenger_run(["Other object", "Talking to passenger"]) == []
+
+
+def test_drowsiness_priority_and_evidence_modes():
+    from src.pipeline.observe import drowsiness_decision
+
+    def preds(eye, yawn, yconf=0.9):
+        return {
+            "eye_state": {"label": eye, "confidence": 0.9},
+            "yawning": {"label": yawn, "confidence": yconf},
+        }
+
+    both = preds(1, 1)
+    assert drowsiness_decision(True, both, 0, 0.5)[0] == "Eyes closed"  # default order
+    assert drowsiness_decision(True, both, 0, 0.5, yawn_first=True)[0] == "Yawning"
+    # rule-only yawn is ignored when yawning must come from the model alone
+    assert drowsiness_decision(True, preds(0, 0), 2, 0.5, evidence="either", yawn_evidence="cnn")[0] == "Alert"
+    assert drowsiness_decision(True, preds(0, 0), 2, 0.5, evidence="either")[0] == "Yawning"
+    # but the rule still adds closed-eye evidence in "either" mode
+    assert drowsiness_decision(True, preds(0, 0), 1, 0.5, evidence="either", yawn_evidence="cnn")[0] == "Eyes closed"
+    assert drowsiness_decision(False, both, 2, 0.5)[0] == "Unknown"

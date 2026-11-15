@@ -47,25 +47,39 @@ def measure(face, width, height):
         return dict(NO_VALUES)
 
 
-def drowsiness_decision(face_found, predictions, rules_state, yawn_min_confidence, evidence="cnn"):
-    """evidence: "cnn" = trained models only, "either" = model OR landmark rule,
-    "both" = model AND landmark rule. Head nodding always comes from the pitch rule."""
+def drowsiness_decision(
+    face_found,
+    predictions,
+    rules_state,
+    yawn_min_confidence,
+    evidence="cnn",
+    yawn_evidence=None,
+    yawn_first=False,
+):
+    """evidence (eyes) / yawn_evidence: "cnn" = trained model only, "either" = model OR
+    landmark rule, "both" = model AND rule. yawn_evidence defaults to evidence. With
+    yawn_first the Yawning label outranks Eyes closed (eyes squint during a yawn and the
+    ground truth convention is yawning first). Head nodding always comes from the pitch rule."""
     if not face_found:
         return "Unknown", 0.0
     eye, yawn = predictions["eye_state"], predictions["yawning"]
+    yawn_evidence = yawn_evidence or evidence
     cnn_closed = eye["label"] == 1
     cnn_yawn = yawn["label"] == 1 and yawn["confidence"] >= yawn_min_confidence
     rule_closed, rule_yawn = rules_state == 1, rules_state == 2
-    if evidence == "either":
-        closed, yawning = cnn_closed or rule_closed, cnn_yawn or rule_yawn
-    elif evidence == "both":
-        closed, yawning = cnn_closed and rule_closed, cnn_yawn and rule_yawn
-    else:
-        closed, yawning = cnn_closed, cnn_yawn
-    if closed:
-        return "Eyes closed", eye["confidence"] if cnn_closed else 1.0
-    if yawning:
-        return "Yawning", yawn["confidence"] if cnn_yawn else 1.0
+
+    def combine(mode, model, rule):
+        return model or rule if mode == "either" else (model and rule if mode == "both" else model)
+
+    closed, yawning = combine(evidence, cnn_closed, rule_closed), combine(yawn_evidence, cnn_yawn, rule_yawn)
+    closed_result = ("Eyes closed", eye["confidence"] if cnn_closed else 1.0)
+    yawn_result = ("Yawning", yawn["confidence"] if cnn_yawn else 1.0)
+    for active, result in ((yawning, yawn_result), (closed, closed_result)) if yawn_first else (
+        (closed, closed_result),
+        (yawning, yawn_result),
+    ):
+        if active:
+            return result
     if rules_state == 3:
         return "Head nodding", 1.0
     if eye["label"] is None and yawn["label"] is None and rules_state is None:
@@ -147,6 +161,8 @@ class Pipeline:
             state,
             self.cfg["yawn_min_confidence"],
             self.cfg.get("drowsiness_evidence", "cnn"),
+            self.cfg.get("yawn_evidence"),
+            self.cfg.get("yawn_first", False),
         )
         allow_unreliable = self.cfg.get("alert_on_unreliable", False)
         events = []

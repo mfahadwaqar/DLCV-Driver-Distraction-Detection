@@ -47,5 +47,7 @@
     "Talking to passenger"
   ],
   "distraction_model_dir": "results/dmd_kaggle/dmd_finetune/sf50_all/model",
-  "frozen_note": "Re-frozen Nov 14 after a reviewer found the rule gap limit was shorter than the 2 fps sample interval (persistence/PERCLOS never ran in earlier evaluations). Rules re-tuned on DMD driver gA/1 only; fusion tuned on the gA/1 held-out fold; gA/5 and gB/6 not used for any choice (their outputs had already been seen once before this re-freeze). Nov 15: Talking to passenger is shown but no longer alerted (weak on every test set)."
+  "frozen_note": "Re-frozen Nov 14 after a reviewer found the rule gap limit was shorter than the 2 fps sample interval (persistence/PERCLOS never ran in earlier evaluations). Rules re-tuned on DMD driver gA/1 only; fusion tuned on the gA/1 held-out fold; gA/5 and gB/6 not used for any choice (their outputs had already been seen once before this re-freeze). Nov 15: Talking to passenger is shown but no longer alerted (weak on every test set). Nov 15: after the YawDD video test, yawning uses the trained model only and outranks Eyes closed (chosen on dev driver gA/1, confirmed on DMD unseen and YawDD replays).",
+  "yawn_evidence": "cnn",
+  "yawn_first": true
 }

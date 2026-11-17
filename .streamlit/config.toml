@@ -1,0 +1,7 @@
+[server]
+maxUploadSize = 1024
+headless = true
+address = "localhost"
+
+[browser]
+gatherUsageStats = false

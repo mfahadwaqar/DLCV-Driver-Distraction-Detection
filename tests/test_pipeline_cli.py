@@ -230,3 +230,19 @@ def test_drowsiness_priority_and_evidence_modes():
     # but the rule still adds closed-eye evidence in "either" mode
     assert drowsiness_decision(True, preds(0, 0), 1, 0.5, evidence="either", yawn_evidence="cnn")[0] == "Eyes closed"
     assert drowsiness_decision(False, both, 2, 0.5)[0] == "Unknown"
+
+
+def test_progress_callback_reports_increasing_fractions(tmp_path):
+    video = write_video(tmp_path / "p.mp4", frames=50)
+    seen = []
+    analyze(video, tmp_path / "out", CONFIG, backend=FakeBackend(faces=[face()]), progress=seen.append)
+    assert seen and seen == sorted(seen)
+    assert 0 < seen[0] <= 1 and seen[-1] == pytest.approx(1.0, abs=0.05)
+
+
+def test_progress_callback_for_image(tmp_path):
+    image = tmp_path / "i.jpg"
+    cv2.imwrite(str(image), np.zeros((60, 80, 3), np.uint8))
+    seen = []
+    analyze(image, tmp_path / "out2", CONFIG, backend=FakeBackend(), progress=seen.append)
+    assert seen == [1.0]

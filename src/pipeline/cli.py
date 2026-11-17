@@ -78,7 +78,7 @@ def _update_active(active, events):
             active[e["head"]] = e["label"]
 
 
-def analyze(source, out_dir, config, backend=None, max_seconds=None):
+def analyze(source, out_dir, config, backend=None, max_seconds=None, progress=None):
     source, out_dir = Path(source), Path(out_dir)
     if isinstance(config, (str, Path)):
         config = json.loads(Path(config).read_text(encoding="utf-8"))
@@ -108,6 +108,8 @@ def analyze(source, out_dir, config, backend=None, max_seconds=None):
             draw(frame, obs, active)
             annotated = out_dir / "annotated.jpg"
             cv2.imwrite(str(annotated), frame)
+            if progress:
+                progress(1.0)
         else:
             cap = cv2.VideoCapture(str(source))
             if not cap.isOpened():
@@ -118,6 +120,8 @@ def analyze(source, out_dir, config, backend=None, max_seconds=None):
                 fps, fps_assumed = config["fallback_fps"], True
             stride = max(1, round(fps / config["inference_fps"]))
             limit = math.ceil(max_seconds * fps) if max_seconds else None
+            total_frames = cap.get(cv2.CAP_PROP_FRAME_COUNT)
+            total = min(total_frames, limit) if limit and total_frames > 0 else (limit or total_frames)
             active, index, last_obs, last_t, writer = {}, 0, None, 0.0, None
             annotated = out_dir / "annotated.mp4" if render else None
             try:
@@ -133,6 +137,8 @@ def analyze(source, out_dir, config, backend=None, max_seconds=None):
                         events += last_obs["events"]
                         _update_active(active, last_obs["events"])
                         last_t = t
+                        if progress and total and total > 0:
+                            progress(min(1.0, (index + 1) / total))
                     if not render:
                         index += 1
                         continue
@@ -153,6 +159,8 @@ def analyze(source, out_dir, config, backend=None, max_seconds=None):
             if not rows:
                 raise ValueError("No frames decoded from video")
             events += pipeline.close(last_t)
+            if progress:
+                progress(1.0)
             if render:
                 _reencode(annotated)
     finally:

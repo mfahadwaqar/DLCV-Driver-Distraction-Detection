@@ -224,14 +224,20 @@ def render_details(result, out, config, key):
     section_limits_and_downloads(result, out, config, key)
 
 
-def render_run(result, out, config, key, details_open=False):
+def render_run(result, out, config, key, details_open=False, applicable=True):
     """Option B: the big view first, everything else behind a Details button."""
-    ui.render_headline(result, out)
+    ui.render_headline(result, out, applicable)
     with st.expander("Details: scores, timeline, tables, downloads", expanded=details_open):
         render_details(result, out, config, key)
 
 
 # ------------------------------------------------------------------ page 1: analyze a clip
+
+
+def distraction_applicable(sample):
+    """The distraction head was only trained on frontal-dashcam and State Farm views, so clips from
+    the YawDD mirror camera are shown for drowsiness only."""
+    return not (sample and sample["source"].startswith("YawDD"))
 
 
 def load_samples():
@@ -273,7 +279,7 @@ def page_presentation(distraction_dir):
         st.session_state["chosen"] = {"type": "sample", "id": clicked}
         st.rerun()
 
-    source, sample_model = None, None
+    source, sample_model, sample = None, None, None
     if chosen and chosen["type"] == "sample" and chosen["id"] in by_id:
         sample = by_id[chosen["id"]]
         source, sample_model = ROOT / "demo_samples" / sample["file"], sample["model"]
@@ -301,14 +307,15 @@ def page_presentation(distraction_dir):
 
         def job():
             result, out = run_pipeline(source, run_config, use_model, max_seconds, "Analyzing")
-            st.session_state["last_run"] = {"result": result, "out": out, "config": run_config, "name": Path(source).name}
+            st.session_state["last_run"] = {"result": result, "out": out, "config": run_config, "name": Path(source).name,
+                                            "applicable": distraction_applicable(sample)}
             st.session_state["scroll_pending"] = True
 
         processing_dialog(f"Analyzing {Path(source).name}", job)
     run = st.session_state.get("last_run")
     if run:
         st.markdown("---")
-        render_run(run["result"], run["out"], run["config"], key="analyze")
+        render_run(run["result"], run["out"], run["config"], key="analyze", applicable=run.get("applicable", True))
         if st.session_state.pop("scroll_pending", False):
             ui.scroll_to_results()
 
@@ -347,7 +354,8 @@ def start_run(info, distraction_dir, max_seconds=60):
 
     def job():
         result, out = run_pipeline(source, run_config, use_model, max_seconds, "Analyzing")
-        st.session_state["last_run"] = {"result": result, "out": out, "config": run_config, "name": Path(source).name}
+        st.session_state["last_run"] = {"result": result, "out": out, "config": run_config, "name": Path(source).name,
+                                        "applicable": distraction_applicable(info["sample"])}
         st.session_state["scroll_pending"] = True
         st.session_state["step"] = 3
 
@@ -393,7 +401,7 @@ def page_cockpit(distraction_dir):
     run = st.session_state.get("last_run")
     if run:
         st.markdown("---")
-        ui.render_cockpit(run["result"], run["out"])
+        ui.render_cockpit(run["result"], run["out"], run.get("applicable", True))
         if run["result"].summary["kind"] != "image":
             st.markdown("**Timeline**")
             section_timeline(run["result"], run["config"])
@@ -446,7 +454,7 @@ def page_steps(distraction_dir):
             st.rerun()
         tab_overview, tab_timeline, tab_scores, tab_metrics = st.tabs(["Overview", "Timeline", "Scores", "Metrics"])
         with tab_overview:
-            ui.render_headline(run["result"], run["out"])
+            ui.render_headline(run["result"], run["out"], run.get("applicable", True))
         with tab_timeline:
             section_timeline(run["result"], run["config"])
             st.subheader("Alerts")

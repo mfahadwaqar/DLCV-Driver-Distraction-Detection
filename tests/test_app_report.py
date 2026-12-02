@@ -119,3 +119,15 @@ def test_image_banner_reports_what_was_detected():
     calm = {"distraction": {"label": "Safe driving", "alerts": 0, "score": 0.9},
             "drowsiness": {"label": "Alert", "alerts": 0, "score": 0.9}}
     assert image_banner(calm) == ("ok", "Nothing concerning detected")
+
+
+def test_headline_flags_a_guess_with_no_supporting_evidence_as_uncertain():
+    def guess(t):
+        r = row(t, dist="Other object")
+        r["distraction"]["reliable"] = False
+        return r
+
+    h = headline([guess(0.0), guess(0.5), guess(1.0)], [])
+    assert h["distraction"]["label"] == "Other object" and h["distraction"]["reliable"] is False
+    sure = headline([row(0.0), row(0.5)], [])
+    assert sure["distraction"]["reliable"] is True and sure["drowsiness"]["reliable"] is True

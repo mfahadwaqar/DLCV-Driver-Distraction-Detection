@@ -67,23 +67,28 @@ def header():
     )
 
 
-def _tile(title, h, image=False):
-    label = NICE.get(h["label"], h["label"])
-    if h["label"] == "Unknown":
-        sub = "No face found, so no guess"
+def _tile(title, h, image=False, applicable=True):
+    if not applicable:
+        label, sub = "Not assessed", "different camera, drowsiness only"
     else:
-        sub = "" if image else (f"{h['alerts']} alert{'s' if h['alerts'] != 1 else ''}" if h["alerts"] else "no alert")
-        if h["score"] is not None:
-            sub += (" - " if sub else "") + f"score {100 * h['score']:.0f}%"
+        label = NICE.get(h["label"], h["label"])
+        if h["label"] == "Unknown":
+            sub = "No face found, so no guess"
         else:
-            sub += (" - " if sub else "") + "rule on head angle"
+            sub = "" if image else (f"{h['alerts']} alert{'s' if h['alerts'] != 1 else ''}" if h["alerts"] else "no alert")
+            if h["score"] is not None:
+                sub += (" - " if sub else "") + f"score {100 * h['score']:.0f}%"
+            else:
+                sub += (" - " if sub else "") + "rule on head angle"
+            if not h.get("reliable", True):
+                sub += " - uncertain"
     return (
         f'<div class="tile"><p class="k">{html.escape(title)}</p><p class="v">{html.escape(label)}</p>'
         f'<p class="s">{html.escape(sub)}</p></div>'
     )
 
 
-def render_headline(result, out):
+def render_headline(result, out, applicable=True):
     """Option B: big annotated video, an alert banner, and the two big answers."""
     rows, summary = result.rows, result.summary
     alerts = summary["alerts"]
@@ -99,7 +104,7 @@ def render_headline(result, out):
             st.video(annotated.read_bytes())
         st.markdown(f'<div class="banner {kind}">{html.escape(text)}</div>', unsafe_allow_html=True)
         left, right = st.columns(2)
-        left.markdown(_tile("Distraction", h["distraction"], is_image), unsafe_allow_html=True)
+        left.markdown(_tile("Distraction", h["distraction"], is_image, applicable), unsafe_allow_html=True)
         right.markdown(_tile("Drowsiness", h["drowsiness"], is_image), unsafe_allow_html=True)
         st.caption(SCORE_NOTE)
 
@@ -169,7 +174,7 @@ def sample_strip(samples, prefix, selected_id, per_row=8):
     return clicked
 
 
-def render_cockpit(result, out):
+def render_cockpit(result, out, applicable=True):
     """Option A: banner on top, video on the left, tiles and the alert list on the right."""
     rows, summary = result.rows, result.summary
     alerts = summary["alerts"]
@@ -185,7 +190,7 @@ def render_cockpit(result, out):
         else:
             st.video(annotated.read_bytes())
     with right:
-        st.markdown(_tile("Distraction", h["distraction"], is_image), unsafe_allow_html=True)
+        st.markdown(_tile("Distraction", h["distraction"], is_image, applicable), unsafe_allow_html=True)
         st.markdown('<div style="height:10px"></div>', unsafe_allow_html=True)
         st.markdown(_tile("Drowsiness", h["drowsiness"], is_image), unsafe_allow_html=True)
         st.markdown('<div style="height:10px"></div>', unsafe_allow_html=True)

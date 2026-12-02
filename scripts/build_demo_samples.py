@@ -84,7 +84,7 @@ def dmd_candidates():
     ]
     out = []
     for sid, title, desc, kind, drivers, labels, min_s, expect, pad, length in specs:
-        for n, (rec, iv) in enumerate(dmd_events(kind, drivers, labels, min_s)[:3]):
+        for n, (rec, iv) in enumerate(dmd_events(kind, drivers, labels, min_s)[:6]):
             out.append({"id": f"{sid}_{n + 1}", "base": sid, "title": title, "desc": desc, "rec": rec, "iv": iv,
                         "expect_alert": expect, "pad": pad, "length": length})
     return out
@@ -144,7 +144,8 @@ def verify_video(sample, result):
     alerts = result.summary["alerts"]
     labels = [a["label"] for a in alerts]
     if sample.get("expect_alert"):
-        return sample["expect_alert"] in labels, labels
+        # Clean only: the expected alert and nothing else (no stray extra alerts).
+        return sample["expect_alert"] in labels and set(labels) <= {sample["expect_alert"]}, labels
     if sample.get("forbid_alert") == "any":
         return not alerts, labels
     return True, labels
@@ -174,7 +175,9 @@ def main():
 
     manifest, kept_base = [], {}
     candidates = ([("video", c) for c in dmd_candidates()] + [("yawdd", c) for c in yawdd_candidates()]
-                  + [("photo", c) for c in photo_candidates()] + [("limit", c) for c in limit_candidates()])
+                  + [("photo", c) for c in photo_candidates()])
+    if "--include-limits" in sys.argv:  # photos from cameras the model was not trained on
+        candidates += [("limit", c) for c in limit_candidates()]
     for kind, c in candidates:
         base = c["base"]
         if kind != "limit" and kept_base.get(base, 0) >= (2 if kind == "photo" else 1):

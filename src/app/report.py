@@ -136,7 +136,9 @@ def _head_headline(rows, alerts, head):
     scores = [r[head]["confidence"] for r in rows if r[head]["label"] == label and r[head]["confidence"] is not None]
     # Gaze off road is a rule on head angle, so it has no model score.
     score = None if label == "Gaze off road" or not scores else float(np.mean(scores))
-    return {"label": label, "alerts": len(mine), "score": score}
+    shown = [r[head].get("reliable", True) for r in rows if r[head]["label"] == label]
+    reliable = (sum(bool(x) for x in shown) / len(shown) >= 0.5) if shown else True
+    return {"label": label, "alerts": len(mine), "score": score, "reliable": reliable}
 
 
 def headline(rows, alerts):

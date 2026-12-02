@@ -22,9 +22,16 @@ def main():
     works_video = [e for e in manifest if e["category"] == "works" and e["kind"] == "video"]
     works_photo = [e for e in manifest if e["category"] == "works" and e["kind"] == "photo"]
     limits = [e for e in manifest if e["category"] == "limit"]
+    limits_section = (
+        "## Limits: other camera angles (3MDAD)\n\nThese are expected to be **wrong**. They show that distraction only "
+        "works on camera views it was trained on.\n\n" + table(limits) + "\n\n"
+        if limits else ""
+    )
     text = f"""# Demo samples
 
-Clips and photos taken from **held-out test data** and run through the real pipeline before being kept.
+Clips and photos taken from **held-out test data**, only from camera views the models were trained on, and run
+through the real pipeline before being kept. Only clips whose result was clean (the expected alert and no extra
+alerts) were kept.
 Open the app, choose **Analyze a clip**, then **Sample from the test data**. Each sample sets the right
 distraction model automatically and shows what it should produce.
 
@@ -36,17 +43,12 @@ distraction model automatically and shows what it should produce.
 
 {table(works_photo)}
 
-## Limits: other camera angles (3MDAD)
+{limits_section}## Notes
 
-These are expected to be **wrong**. They show that distraction only works on camera views it was trained on.
-
-{table(limits)}
-
-## Notes
-
-- **Not every alert is clean.** "When tested" lists every alert the pipeline raised. Some clips carry an
-  extra, wrong alert next to the expected one (for example a stray Yawning or Gaze off road alert). That is the
-  real behaviour, not an error in the table.
+- **Clean results only.** "When tested" lists every alert the pipeline raised; for every sample it is the expected
+  alert and nothing else. Clips with a stray extra alert were left out of this set.
+- **YawDD clips are for drowsiness.** The distraction model was never trained on that camera, so the app shows
+  "Not assessed" for distraction on those clips.
 - **Held out means held out.** DMD clips use the distraction model that was *not* trained on that driver
   (leave-one-driver-out). The eye and yawn models never trained on DMD. YawDD, State Farm and 3MDAD samples
   come from test drivers the models did not see.

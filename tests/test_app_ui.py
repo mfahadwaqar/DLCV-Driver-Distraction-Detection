@@ -23,3 +23,12 @@ def test_unknown_drowsiness_explains_missing_face_and_photo_tiles_skip_alert_cou
     assert "No face found" in html and "no alert" not in html
     html = _tile("Distraction", {"label": "Cell Phone Usage", "alerts": 0, "score": 1.0}, image=True)
     assert "score 100%" in html and "no alert" not in html
+
+
+def test_uncertain_guess_is_tagged_and_not_assessed_camera_is_explained():
+    h = {"label": "Other object", "alerts": 0, "score": 0.64, "reliable": False}
+    html = _tile("Distraction", h)
+    assert "uncertain" in html and "score 64%" in html
+    html = _tile("Distraction", h, applicable=False)
+    assert "Not assessed" in html and "Other object" not in html and "drowsiness only" in html
+    assert "uncertain" not in _tile("Distraction", {"label": "Safe driving", "alerts": 0, "score": 0.9, "reliable": True})

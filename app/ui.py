@@ -121,3 +121,15 @@ def sample_grid(samples, prefix, selected_id):
                 ):
                     clicked = s["id"]
     return clicked
+
+
+def scroll_to_results():
+    """After a run finishes, bring the result (video, banner, tiles) into view."""
+    import streamlit.components.v1 as components
+
+    components.html(
+        "<script>function go(){var t=window.parent.document.querySelectorAll('.tile');"
+        "if(t.length){t[t.length-1].scrollIntoView({behavior:'smooth',block:'end'});}}"
+        "setTimeout(go,400);setTimeout(go,1600);</script>",
+        height=0,
+    )

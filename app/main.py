@@ -83,13 +83,33 @@ def run_pipeline(source, config, distraction_dir, max_seconds=None, label="Analy
     is_image = Path(source).suffix.lower() in IMAGE_SUFFIXES
     backend = get_backend("image" if is_image else "video", distraction_dir)
     out = ROOT / "results/app_runs" / f"{time.strftime('%Y%m%d-%H%M%S')}_{Path(source).stem}"
-    bar = st.progress(0.0, text=f"{label}...")
-    result = analyze(
-        source, out, config, backend=backend, max_seconds=max_seconds or None,
-        progress=lambda f: bar.progress(min(1.0, f), text=f"{label}... {int(100 * min(1.0, f))}%"),
-    )
+    bar = st.progress(0.0, text=f"{label}... starting")
+    started = time.time()
+
+    def tick(fraction):
+        fraction = min(1.0, fraction)
+        left = (
+            f"about {int((time.time() - started) * (1 - fraction) / fraction)} s left"
+            if fraction > 0.05 and fraction < 1.0
+            else ("done" if fraction >= 1.0 else "estimating time left")
+        )
+        bar.progress(fraction, text=f"{label}... {int(100 * fraction)}% ({left})")
+
+    result = analyze(source, out, config, backend=backend, max_seconds=max_seconds or None, progress=tick)
     bar.empty()
     return result, out
+
+
+@st.dialog("Processing", width="large", dismissible=False)
+def processing_dialog(title, job):
+    """A centered window that stays on screen while the clip is processed, then closes itself."""
+    st.markdown(f"### {title}")
+    st.caption(
+        "Running on this computer. The first clip also loads the models (about 15 s). "
+        "A 30 s video takes about 30 s."
+    )
+    job()
+    st.rerun()
 
 
 def _bars(scores):
@@ -258,12 +278,19 @@ def page_analyze(distraction_dir):
     if st.button("Analyze", type="primary", disabled=source is None):
         use_model = sample_model or distraction_dir
         run_config = {**config, "distraction_model_dir": use_model} if use_model else {k: v for k, v in config.items() if k != "distraction_model_dir"}
-        result, out = run_pipeline(source, run_config, use_model, max_seconds, "Analyzing")
-        st.session_state["last_run"] = {"result": result, "out": out, "config": run_config, "name": Path(source).name}
+
+        def job():
+            result, out = run_pipeline(source, run_config, use_model, max_seconds, "Analyzing")
+            st.session_state["last_run"] = {"result": result, "out": out, "config": run_config, "name": Path(source).name}
+            st.session_state["scroll_pending"] = True
+
+        processing_dialog(f"Analyzing {Path(source).name}", job)
     run = st.session_state.get("last_run")
     if run:
         st.markdown("---")
         render_run(run["result"], run["out"], run["config"], key="analyze")
+        if st.session_state.pop("scroll_pending", False):
+            ui.scroll_to_results()
 
 
 # ------------------------------------------------------------------ page 2: labeled clips
@@ -374,10 +401,13 @@ def page_labeled():
         distraction_dir = load_config().get("distraction_model_dir")
 
     if st.button("Run and score", type="primary"):
-        result, out = run_pipeline(source, load_config(2.0), distraction_dir, max_seconds, "Analyzing")
-        scores, names = labeled_scores(kind, result.rows, max_seconds, info)
-        st.session_state["labeled_run"] = {"result": result, "out": out, "scores": scores, "names": names, "kind": kind,
-                                           "config": {**load_config(2.0), **({"distraction_model_dir": distraction_dir} if distraction_dir else {})}}
+        def job():
+            result, out = run_pipeline(source, load_config(2.0), distraction_dir, max_seconds, "Analyzing")
+            scores, names = labeled_scores(kind, result.rows, max_seconds, info)
+            st.session_state["labeled_run"] = {"result": result, "out": out, "scores": scores, "names": names, "kind": kind,
+                                               "config": {**load_config(2.0), **({"distraction_model_dir": distraction_dir} if distraction_dir else {})}}
+
+        processing_dialog(f"Analyzing and scoring {Path(source).name}", job)
     run = st.session_state.get("labeled_run")
     if run:
         st.subheader("Scores against ground truth")

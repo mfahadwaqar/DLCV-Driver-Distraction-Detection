@@ -1,0 +1,70 @@
+"""Write demo_samples/README.md from demo_samples/manifest.json.
+
+python scripts/write_demo_readme.py
+"""
+
+import json
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+SAMPLES = ROOT / "demo_samples"
+
+
+def table(rows):
+    lines = ["| File | What it shows | Source | Expected | When tested |", "| --- | --- | --- | --- | --- |"]
+    for e in rows:
+        lines.append(f"| `{e['file']}` | {e['title']}: {e['description']} | {e['source']} | {e['expected']} | {e['observed']} |")
+    return "\n".join(lines)
+
+
+def main():
+    manifest = json.loads((SAMPLES / "manifest.json").read_text())
+    works_video = [e for e in manifest if e["category"] == "works" and e["kind"] == "video"]
+    works_photo = [e for e in manifest if e["category"] == "works" and e["kind"] == "photo"]
+    limits = [e for e in manifest if e["category"] == "limit"]
+    text = f"""# Demo samples
+
+Clips and photos taken from **held-out test data** and run through the real pipeline before being kept.
+Open the app, choose **Analyze a clip**, then **Sample from the test data**. Each sample sets the right
+distraction model automatically and shows what it should produce.
+
+## Works: videos (frontal in-cabin and mirror cameras)
+
+{table(works_video)}
+
+## Works: photos (State Farm side view)
+
+{table(works_photo)}
+
+## Limits: other camera angles (3MDAD)
+
+These are expected to be **wrong**. They show that distraction only works on camera views it was trained on.
+
+{table(limits)}
+
+## Notes
+
+- **Not every alert is clean.** "When tested" lists every alert the pipeline raised. Some clips carry an
+  extra, wrong alert next to the expected one (for example a stray Yawning or Gaze off road alert). That is the
+  real behaviour, not an error in the table.
+- **Held out means held out.** DMD clips use the distraction model that was *not* trained on that driver
+  (leave-one-driver-out). The eye and yawn models never trained on DMD. YawDD, State Farm and 3MDAD samples
+  come from test drivers the models did not see.
+- **Some samples were rejected.** Candidates that did not show the expected result (for example texting clips,
+  where the model raised no phone alert) are not in this folder, so this is a curated set, not a random draw.
+  The full, unfiltered numbers are in `docs/FINAL_RESULTS.md`.
+- **Data licences.** The media come from public research datasets (DMD, YawDD, State Farm, 3MDAD; 3MDAD is
+  CC BY-NC-ND 4.0 and its copy here is a private research subset). Use them for this coursework only and do not
+  publish or redistribute them. This folder is excluded from git for that reason.
+- **Story for the presentation.** With limited data and time the system learned the views it was given. Better
+  results need a variety of camera angles, drivers and vehicles, including truck cabs, which were out of reach
+  here.
+
+Rebuild with `python scripts/build_demo_samples.py` (about 12 minutes; it re-checks every sample).
+"""
+    (SAMPLES / "README.md").write_text(text, encoding="utf-8")
+    print("wrote", SAMPLES / "README.md")
+
+
+if __name__ == "__main__":
+    main()

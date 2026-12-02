@@ -200,35 +200,58 @@ def render_run(result, out, config, key):
 # ------------------------------------------------------------------ page 1: analyze a clip
 
 
+def load_samples():
+    manifest = ROOT / "demo_samples/manifest.json"
+    if not manifest.is_file():
+        return []
+    order = {"works": 0, "limit": 1}
+    return sorted(json.loads(manifest.read_text()), key=lambda x: (order.get(x["category"], 2), x["kind"] != "video", x["id"]))
+
+
 def page_analyze(distraction_dir):
     st.title("Analyze an image or video")
-    st.write("Upload a clip, or pick a bundled one. The result shows labels, boxes, scores, alerts and a timeline.")
+    st.write("Upload a clip, or pick a sample from the held-out test data. The result shows labels, boxes, scores, alerts and a timeline.")
     config = load_config()
     if distraction_dir:
         config["distraction_model_dir"] = distraction_dir
     else:
         config.pop("distraction_model_dir", None)
 
-    bundled = sorted((ROOT / "data/demo/final").glob("*.mp4")) + sorted((ROOT / "data/demo").glob("specialist_example.*"))
-    source_mode = st.radio("Input", ["Upload a file", "Bundled demo clip"], horizontal=True)
-    source = None
+    samples = load_samples()
+    source_mode = st.radio("Input", ["Upload a file", "Sample from the test data"], horizontal=True)
+    source, sample_model = None, None
     if source_mode == "Upload a file":
         up = st.file_uploader("Image or video", type=IMAGE_TYPES + VIDEO_TYPES)
         if up is not None:
             tmp = Path(tempfile.mkdtemp()) / up.name
             tmp.write_bytes(up.getbuffer())
             source = tmp
-    elif bundled:
-        pick = st.selectbox("Clip", bundled, format_func=lambda p: p.name)
-        source = pick
-        st.caption("Clips cut from DMD and the project demo folder (see Results and limits for how they relate to the tests).")
+    elif samples:
+        tags = {"works": "[works]", "limit": "[limit]"}
+        by_id = {x["id"]: x for x in samples}
+        pick = st.selectbox(
+            "Sample", list(by_id),
+            format_func=lambda i: f"{tags.get(by_id[i]['category'], '')} {by_id[i]['title']}  ({by_id[i]['source'].split(',')[0]})",
+        )
+        sample = by_id[pick]
+        source, sample_model = ROOT / "demo_samples" / sample["file"], sample["model"]
+        st.markdown(
+            f"{sample['description']}\n\n"
+            f"**Source:** {sample['source']}. {sample['held_out']}\n\n"
+            f"**Expected:** {sample['expected']}\n\n"
+            f"**When tested:** {sample['observed']}"
+        )
+        if sample["category"] == "limit":
+            st.warning("A camera angle the model was not trained on. The wrong result is the point of this sample.")
     else:
-        st.warning("No bundled demo clips found in data/demo.")
+        st.warning("No samples found. Run scripts/build_demo_samples.py first.")
     max_seconds = st.slider("Only process the first N seconds (0 = whole video)", 0, 300, 60, 10)
 
     if st.button("Run", type="primary", disabled=source is None):
-        result, out = run_pipeline(source, config, distraction_dir, max_seconds, "Analyzing")
-        st.session_state["last_run"] = {"result": result, "out": out, "config": config, "name": Path(source).name}
+        use_model = sample_model or distraction_dir
+        run_config = {**config, "distraction_model_dir": use_model} if use_model else {k: v for k, v in config.items() if k != "distraction_model_dir"}
+        result, out = run_pipeline(source, run_config, use_model, max_seconds, "Analyzing")
+        st.session_state["last_run"] = {"result": result, "out": out, "config": run_config, "name": Path(source).name}
     run = st.session_state.get("last_run")
     if run:
         st.success(f"Result for {run['name']}")

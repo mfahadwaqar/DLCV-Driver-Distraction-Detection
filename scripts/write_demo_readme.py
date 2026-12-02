@@ -27,6 +27,9 @@ def main():
         "works on camera views it was trained on.\n\n" + table(limits) + "\n\n"
         if limits else ""
     )
+    photo_section = (
+        "## Works: photos (State Farm side view)\n\n" + table(works_photo) + "\n\n" if works_photo else ""
+    )
     text = f"""# Demo samples
 
 Clips and photos taken from **held-out test data**, only from camera views the models were trained on, and run
@@ -35,20 +38,16 @@ alerts) were kept.
 Open the app, choose **Analyze a clip**, then **Sample from the test data**. Each sample sets the right
 distraction model automatically and shows what it should produce.
 
-## Works: videos (frontal in-cabin and mirror cameras)
+## Works: videos (several drivers, DMD and YawDD)
 
 {table(works_video)}
 
-## Works: photos (State Farm side view)
-
-{table(works_photo)}
-
-{limits_section}## Notes
+{photo_section}{limits_section}## Notes
 
 - **Clean results only.** "When tested" lists every alert the pipeline raised; for every sample it is the expected
   alert and nothing else. Clips with a stray extra alert were left out of this set.
-- **YawDD clips are for drowsiness.** The distraction model was never trained on that camera, so the app shows
-  "Not assessed" for distraction on those clips.
+- **Extra clips.** `demo_samples/extra/` holds a few more tested clips (YawDD mirror camera, State Farm photos)
+  for the side demo. Upload them with "Upload your own". They are not part of the main story.
 - **Held out means held out.** DMD clips use the distraction model that was *not* trained on that driver
   (leave-one-driver-out). The eye and yawn models never trained on DMD. YawDD, State Farm and 3MDAD samples
   come from test drivers the models did not see.

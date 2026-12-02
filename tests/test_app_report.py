@@ -80,11 +80,11 @@ from src.app.report import alert_banner, headline  # noqa: E402
 
 
 def test_alert_banner_text_and_kind():
-    assert alert_banner([]) == ("ok", "No alerts raised")
+    assert alert_banner([]) == ("ok", "Driver attentive and awake: no alerts")
     kind, text = alert_banner(ALERTS)
-    assert kind == "alert" and text.startswith("Alert: Cell Phone Usage at 0.5 s") and "1 more" in text
+    assert kind == "alert" and text.startswith("Phone use detected at 0.5 s") and "other type" in text
     kind, text = alert_banner(ALERTS[:1])
-    assert text == "Alert: Cell Phone Usage at 0.5 s"
+    assert text == "Phone use detected at 0.5 s"
 
 
 def test_headline_prefers_the_alerted_label_and_reports_a_score():
@@ -118,7 +118,7 @@ def test_image_banner_reports_what_was_detected():
     assert image_banner(h) == ("alert", "Detected: Phone use and yawning")
     calm = {"distraction": {"label": "Safe driving", "alerts": 0, "score": 0.9},
             "drowsiness": {"label": "Alert", "alerts": 0, "score": 0.9}}
-    assert image_banner(calm) == ("ok", "Nothing concerning detected")
+    assert image_banner(calm) == ("ok", "Driver attentive and awake")
 
 
 def test_headline_flags_a_guess_with_no_supporting_evidence_as_uncertain():

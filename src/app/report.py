@@ -117,14 +117,30 @@ def timeline_figure(rows, alerts, rules):
     return fig
 
 
+NICE = {
+    "Cell Phone Usage": "Phone use",
+    "Gaze off road": "Looking away",
+    "Eating or drinking": "Eating or drinking",
+    "Talking to passenger": "Talking to passenger",
+    "Alert": "Awake",
+}
+# Labels that mean "nothing to report"; shown as a calm status instead of a model label.
+CALM = {"Safe driving", "Other object", "Talking to passenger", "Alert"}
+
+
+def nice(label):
+    return NICE.get(label, label)
+
+
 def alert_banner(alerts):
-    """(kind, text) for the banner above the video: the first alert, plus how many more."""
+    """(kind, text) for the status line above the video: the first alert, plus how many more."""
     if not alerts:
-        return "ok", "No alerts raised"
+        return "ok", "Driver attentive and awake: no alerts"
     first = min(alerts, key=lambda a: a["start"])
-    text = f"Alert: {first['label']} at {first['start']:.1f} s"
-    if len(alerts) > 1:
-        text += f" (+{len(alerts) - 1} more)"
+    text = f"{nice(first['label'])} detected at {first['start']:.1f} s"
+    others = {a["label"] for a in alerts if a["label"] != first["label"]}
+    if others:
+        text += f" (+{len(others)} other type{'s' if len(others) > 1 else ''})"
     return "alert", text
 
 
@@ -163,6 +179,6 @@ def image_banner(h):
     """(kind, text) for a single photo, where no alert can build up over time."""
     found = [_FLAGGED[h[k]["label"]] for k in ("distraction", "drowsiness") if h[k]["label"] in _FLAGGED]
     if not found:
-        return "ok", "Nothing concerning detected"
+        return "ok", "Driver attentive and awake"
     text = " and ".join(found)
     return "alert", "Detected: " + text[0].upper() + text[1:]

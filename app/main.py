@@ -227,22 +227,23 @@ def page_analyze(distraction_dir):
             tmp.write_bytes(up.getbuffer())
             source = tmp
     elif samples:
-        tags = {"works": "[works]", "limit": "[limit]"}
         by_id = {x["id"]: x for x in samples}
         pick = st.selectbox(
             "Sample", list(by_id),
-            format_func=lambda i: f"{tags.get(by_id[i]['category'], '')} {by_id[i]['title']}  ({by_id[i]['source'].split(',')[0]})",
+            format_func=lambda i: f"{by_id[i]['title']}  ({by_id[i]['source'].split(',')[0]})",
         )
         sample = by_id[pick]
         source, sample_model = ROOT / "demo_samples" / sample["file"], sample["model"]
-        st.markdown(
-            f"{sample['description']}\n\n"
-            f"**Source:** {sample['source']}. {sample['held_out']}\n\n"
-            f"**Expected:** {sample['expected']}\n\n"
-            f"**When tested:** {sample['observed']}"
-        )
-        if sample["category"] == "limit":
-            st.warning("A camera angle the model was not trained on. The wrong result is the point of this sample.")
+        st.caption(f"Source: {sample['source']}")
+        with st.expander("Presenter notes (collapsed; only you open this)"):
+            st.markdown(
+                f"{sample['description']}\n\n"
+                f"{sample['held_out']}\n\n"
+                f"**Expected:** {sample['expected']}\n\n"
+                f"**When tested:** {sample['observed']}"
+            )
+            if sample["category"] == "limit":
+                st.info("A camera angle the model was not trained on; a wrong result is expected.")
     else:
         st.warning("No samples found. Run scripts/build_demo_samples.py first.")
     max_seconds = st.slider("Only process the first N seconds (0 = whole video)", 0, 300, 60, 10)

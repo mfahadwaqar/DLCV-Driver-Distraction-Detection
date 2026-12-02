@@ -115,3 +115,52 @@ def timeline_figure(rows, alerts, rules):
         ax.grid(alpha=0.2)
     fig.tight_layout()
     return fig
+
+
+def alert_banner(alerts):
+    """(kind, text) for the banner above the video: the first alert, plus how many more."""
+    if not alerts:
+        return "ok", "No alerts raised"
+    first = min(alerts, key=lambda a: a["start"])
+    text = f"Alert: {first['label']} at {first['start']:.1f} s"
+    if len(alerts) > 1:
+        text += f" (+{len(alerts) - 1} more)"
+    return "alert", text
+
+
+def _head_headline(rows, alerts, head):
+    mine = [a for a in alerts if a["head"] == head]
+    label = (
+        min(mine, key=lambda a: a["start"])["label"] if mine else next(iter(time_shares(rows, head)), "Unknown")
+    )
+    scores = [r[head]["confidence"] for r in rows if r[head]["label"] == label and r[head]["confidence"] is not None]
+    # Gaze off road is a rule on head angle, so it has no model score.
+    score = None if label == "Gaze off road" or not scores else float(np.mean(scores))
+    return {"label": label, "alerts": len(mine), "score": score}
+
+
+def headline(rows, alerts):
+    """The two big answers for a clip: per head, the alerted label (else the most common one)."""
+    out = {h: _head_headline(rows, alerts, h) for h in ("distraction", "drowsiness")}
+    eye = [r["predictions"]["eye_state"]["probabilities"][1] for r in rows if r["predictions"]["eye_state"]["probabilities"]]
+    yawn = [r["predictions"]["yawning"]["probabilities"][1] for r in rows if r["predictions"]["yawning"]["probabilities"]]
+    out["drowsiness"]["detail"] = (
+        f"peak eyes-closed score {100 * max(eye, default=0):.0f}%, peak yawn score {100 * max(yawn, default=0):.0f}%"
+    )
+    return out
+
+
+_FLAGGED = {
+    "Cell Phone Usage": "phone use", "Eating or drinking": "eating or drinking",
+    "Gaze off road": "looking away", "Talking to passenger": "talking to a passenger",
+    "Eyes closed": "eyes closed", "Yawning": "yawning", "Head nodding": "head nodding",
+}
+
+
+def image_banner(h):
+    """(kind, text) for a single photo, where no alert can build up over time."""
+    found = [_FLAGGED[h[k]["label"]] for k in ("distraction", "drowsiness") if h[k]["label"] in _FLAGGED]
+    if not found:
+        return "ok", "Nothing concerning detected"
+    text = " and ".join(found)
+    return "alert", "Detected: " + text[0].upper() + text[1:]

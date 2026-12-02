@@ -250,6 +250,9 @@ def main():
     from scripts.write_demo_readme import main as write_readme
 
     write_readme()
+    from scripts.make_demo_thumbnails import main as make_thumbs
+
+    make_thumbs()
 
 
 if __name__ == "__main__":

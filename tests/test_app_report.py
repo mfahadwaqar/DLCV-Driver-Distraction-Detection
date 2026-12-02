@@ -74,3 +74,48 @@ def test_rule_based_gaze_has_no_model_score():
     d = frame_detail(r)
     assert d["distraction_is_rule"] is True
     assert frame_detail(ROWS[1])["distraction_is_rule"] is False
+
+
+from src.app.report import alert_banner, headline  # noqa: E402
+
+
+def test_alert_banner_text_and_kind():
+    assert alert_banner([]) == ("ok", "No alerts raised")
+    kind, text = alert_banner(ALERTS)
+    assert kind == "alert" and text.startswith("Alert: Cell Phone Usage at 0.5 s") and "1 more" in text
+    kind, text = alert_banner(ALERTS[:1])
+    assert text == "Alert: Cell Phone Usage at 0.5 s"
+
+
+def test_headline_prefers_the_alerted_label_and_reports_a_score():
+    h = headline(ROWS, ALERTS)
+    assert h["distraction"]["label"] == "Cell Phone Usage" and h["distraction"]["alerts"] == 1
+    assert h["distraction"]["score"] == pytest.approx(0.8, abs=0.1)
+    assert h["drowsiness"]["label"] == "Yawning" and h["drowsiness"]["alerts"] == 1
+    assert h["drowsiness"]["detail"].startswith("peak eyes-closed score")
+
+
+def test_headline_without_alerts_uses_the_most_common_label():
+    h = headline([row(0.0), row(0.5), row(1.0, dist="Other object")], [])
+    assert h["distraction"]["label"] == "Safe driving" and h["distraction"]["alerts"] == 0
+    assert h["drowsiness"]["label"] == "Alert"
+
+
+def test_headline_gaze_is_a_rule_so_no_score():
+    rows = [row(0.0, dist="Gaze off road"), row(0.5, dist="Gaze off road")]
+    h = headline(rows, [{"head": "distraction", "label": "Gaze off road", "start": 0.0, "end": 1.0}])
+    assert h["distraction"]["label"] == "Gaze off road" and h["distraction"]["score"] is None
+
+
+from src.app.report import image_banner  # noqa: E402
+
+
+def test_image_banner_reports_what_was_detected():
+    h = {"distraction": {"label": "Cell Phone Usage", "alerts": 0, "score": 1.0},
+         "drowsiness": {"label": "Unknown", "alerts": 0, "score": 0.0}}
+    assert image_banner(h) == ("alert", "Detected: Phone use")
+    h["drowsiness"]["label"] = "Yawning"
+    assert image_banner(h) == ("alert", "Detected: Phone use and yawning")
+    calm = {"distraction": {"label": "Safe driving", "alerts": 0, "score": 0.9},
+            "drowsiness": {"label": "Alert", "alerts": 0, "score": 0.9}}
+    assert image_banner(calm) == ("ok", "Nothing concerning detected")

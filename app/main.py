@@ -17,6 +17,8 @@ sys.path.insert(0, str(ROOT))
 import pandas as pd  # noqa: E402
 import streamlit as st  # noqa: E402
 
+from app import ui  # noqa: E402
+
 from src.app.report import (  # noqa: E402
     alerts_table,
     frame_detail,
@@ -102,27 +104,12 @@ def show_media(out, summary):
         st.video(annotated.read_bytes())
 
 
-def render_run(result, out, config, key):
-    """Everything shown for one run (metrics A). Works for a single image or a video."""
+def render_details(result, out, config, key):
+    """Everything behind the Details button (scores per moment, timeline, tables, downloads)."""
     rows, summary = result.rows, result.summary
     alerts = summary["alerts"]
     stats = summarize(rows, alerts)
     is_image = summary["kind"] == "image"
-
-    left, right = st.columns([3, 2])
-    with left:
-        show_media(out, summary)
-    with right:
-        st.subheader("Result at a glance")
-        top_d = next(iter(stats["distraction_shares"].items()))
-        top_w = next(iter(stats["drowsiness_shares"].items()))
-        st.markdown(
-            f"- **Distraction (most common):** {top_d[0]}, {top_d[1]:.0f}% of the clip\n"
-            f"- **Drowsiness (most common):** {top_w[0]}, {top_w[1]:.0f}% of the clip\n"
-            f"- **Alerts raised:** {len(alerts)}\n"
-            f"- **Face found:** {stats['face_found_pct']:.0f}% of samples"
-        )
-        st.caption(SCORE_NOTE)
 
     st.subheader("Scores for one moment")
     if is_image or len(rows) == 1:
@@ -197,6 +184,13 @@ def render_run(result, out, config, key):
                        summary["annotated"], key=f"{key}_dl3")
 
 
+def render_run(result, out, config, key, details_open=False):
+    """Option B: the big view first, everything else behind a Details button."""
+    ui.render_headline(result, out)
+    with st.expander("Details: scores, timeline, tables, downloads", expanded=details_open):
+        render_details(result, out, config, key)
+
+
 # ------------------------------------------------------------------ page 1: analyze a clip
 
 
@@ -209,8 +203,7 @@ def load_samples():
 
 
 def page_analyze(distraction_dir):
-    st.title("Analyze an image or video")
-    st.write("Upload a clip, or pick a sample from the held-out test data. The result shows labels, boxes, scores, alerts and a timeline.")
+    ui.header()
     config = load_config()
     if distraction_dir:
         config["distraction_model_dir"] = distraction_dir
@@ -218,23 +211,33 @@ def page_analyze(distraction_dir):
         config.pop("distraction_model_dir", None)
 
     samples = load_samples()
-    source_mode = st.radio("Input", ["Upload a file", "Sample from the test data"], horizontal=True)
-    source, sample_model = None, None
-    if source_mode == "Upload a file":
+    by_id = {x["id"]: x for x in samples}
+    chosen = st.session_state.get("chosen")
+    selected_id = chosen["id"] if chosen and chosen["type"] == "sample" else None
+
+    tab_videos, tab_photos, tab_upload = st.tabs(["Videos", "Photos", "Upload your own"])
+    clicked = None
+    with tab_videos:
+        clicked = ui.sample_grid([x for x in samples if x["kind"] == "video"], "v", selected_id) or clicked
+    with tab_photos:
+        clicked = ui.sample_grid([x for x in samples if x["kind"] == "photo"], "p", selected_id) or clicked
+    with tab_upload:
         up = st.file_uploader("Image or video", type=IMAGE_TYPES + VIDEO_TYPES)
-        if up is not None:
+        if up is not None and up.file_id != st.session_state.get("upload_seen"):
+            st.session_state["upload_seen"] = up.file_id
             tmp = Path(tempfile.mkdtemp()) / up.name
             tmp.write_bytes(up.getbuffer())
-            source = tmp
-    elif samples:
-        by_id = {x["id"]: x for x in samples}
-        pick = st.selectbox(
-            "Sample", list(by_id),
-            format_func=lambda i: f"{by_id[i]['title']}  ({by_id[i]['source'].split(',')[0]})",
-        )
-        sample = by_id[pick]
+            st.session_state["chosen"] = {"type": "upload", "path": str(tmp), "name": up.name}
+            st.rerun()
+    if clicked:
+        st.session_state["chosen"] = {"type": "sample", "id": clicked}
+        st.rerun()
+
+    source, sample_model = None, None
+    if chosen and chosen["type"] == "sample" and chosen["id"] in by_id:
+        sample = by_id[chosen["id"]]
         source, sample_model = ROOT / "demo_samples" / sample["file"], sample["model"]
-        st.caption(f"Source: {sample['source']}")
+        st.markdown(f'<p class="picked">Selected: <b>{sample["title"]}</b> ({sample["source"].split(",")[0]})</p>', unsafe_allow_html=True)
         with st.expander("Presenter notes (collapsed; only you open this)"):
             st.markdown(
                 f"{sample['description']}\n\n"
@@ -244,18 +247,22 @@ def page_analyze(distraction_dir):
             )
             if sample["category"] == "limit":
                 st.info("A camera angle the model was not trained on; a wrong result is expected.")
+    elif chosen and chosen["type"] == "upload":
+        source = Path(chosen["path"])
+        st.markdown(f'<p class="picked">Selected: <b>{chosen["name"]}</b> (your upload)</p>', unsafe_allow_html=True)
     else:
-        st.warning("No samples found. Run scripts/build_demo_samples.py first.")
-    max_seconds = st.slider("Only process the first N seconds (0 = whole video)", 0, 300, 60, 10)
+        st.markdown('<p class="picked">Choose a sample above, or upload your own clip.</p>', unsafe_allow_html=True)
 
-    if st.button("Run", type="primary", disabled=source is None):
+    with st.expander("Options"):
+        max_seconds = st.slider("Only process the first N seconds (0 = whole video)", 0, 300, 60, 10)
+    if st.button("Analyze", type="primary", disabled=source is None):
         use_model = sample_model or distraction_dir
         run_config = {**config, "distraction_model_dir": use_model} if use_model else {k: v for k, v in config.items() if k != "distraction_model_dir"}
         result, out = run_pipeline(source, run_config, use_model, max_seconds, "Analyzing")
         st.session_state["last_run"] = {"result": result, "out": out, "config": run_config, "name": Path(source).name}
     run = st.session_state.get("last_run")
     if run:
-        st.success(f"Result for {run['name']}")
+        st.markdown("---")
         render_run(run["result"], run["out"], run["config"], key="analyze")
 
 
@@ -382,7 +389,7 @@ def page_labeled():
             show_metric_block(title, metrics, events)
         st.divider()
         st.subheader("The run itself")
-        render_run(run["result"], run["out"], run["config"], key="labeled")
+        render_run(run["result"], run["out"], run["config"], key="labeled", details_open=True)
 
 
 # ------------------------------------------------------------------ page 3: results
@@ -437,6 +444,7 @@ def page_results():
 
 # ------------------------------------------------------------------ router
 
+ui.inject_css()
 page = st.sidebar.radio("Page", ["Analyze a clip", "Labeled test clips", "Results and limits"])
 distraction_choice = sidebar_model_choice()
 if page == "Analyze a clip":

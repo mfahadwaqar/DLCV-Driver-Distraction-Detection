@@ -5,3 +5,10 @@ address = "localhost"
 
 [browser]
 gatherUsageStats = false
+
+[theme]
+base = "dark"
+primaryColor = "#8FD6CC"
+backgroundColor = "#101A30"
+secondaryBackgroundColor = "#1B2B4A"
+textColor = "#F6F4EF"

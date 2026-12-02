@@ -124,15 +124,10 @@ def show_media(out, summary):
         st.video(annotated.read_bytes())
 
 
-def render_details(result, out, config, key):
-    """Everything behind the Details button (scores per moment, timeline, tables, downloads)."""
+def section_moment(result, key):
+    """Scores for one moment of the clip (a slider picks the moment for videos)."""
     rows, summary = result.rows, result.summary
-    alerts = summary["alerts"]
-    stats = summarize(rows, alerts)
-    is_image = summary["kind"] == "image"
-
-    st.subheader("Scores for one moment")
-    if is_image or len(rows) == 1:
+    if summary["kind"] == "image" or len(rows) == 1:
         sample = rows[0]
     else:
         times = [round(r["t"], 2) for r in rows]
@@ -164,20 +159,27 @@ def render_details(result, out, config, key):
                 f"Head pitch {d['pitch']:+.0f} deg  \nHead yaw {d['yaw']:+.0f} deg"
             )
 
-    st.subheader("Alerts")
+
+def section_alerts(alerts):
     if alerts:
         st.dataframe(pd.DataFrame(alerts_table(alerts)), width="stretch", hide_index=True)
     else:
         st.write("No alerts were raised.")
 
-    if not is_image:
-        st.subheader("Timeline")
-        fig = timeline_figure(rows, alerts, config.get("rules", {}))
-        if fig is not None:
-            st.pyplot(fig)
-            st.caption("Coloured strips are labels over time, dashed lines are the alert thresholds, red bands are alerts.")
 
-    st.subheader("Summary")
+def section_timeline(result, config):
+    if result.summary["kind"] == "image":
+        st.write("A single photo has no timeline.")
+        return
+    fig = timeline_figure(result.rows, result.summary["alerts"], config.get("rules", {}))
+    if fig is not None:
+        st.pyplot(fig)
+        st.caption("Coloured strips are labels over time, dashed lines are the alert thresholds, red bands are alerts.")
+
+
+def section_summary(result):
+    stats = summarize(result.rows, result.summary["alerts"])
+    summary = result.summary
     s1, s2, s3 = st.columns(3)
     s1.markdown("**Distraction labels (share of samples)**")
     s1.dataframe(pd.DataFrame({"%": stats["distraction_shares"]}).round(1), width="stretch")
@@ -186,11 +188,15 @@ def render_details(result, out, config, key):
     s3.markdown("**Run details**")
     s3.write(
         f"Samples processed: {stats['samples']}  \nClip length: {stats['duration_s']:.1f} s  \n"
+        f"Face found: {stats['face_found_pct']:.0f}% of samples  \n"
         f"Speed per sample (CPU): median {stats['latency_ms_p50']:.0f} ms, 95th pct {stats['latency_ms_p95']:.0f} ms  \n"
         f"Total time: {summary['wall_seconds']:.1f} s"
         + ("  \nFrame rate missing in file, 25 fps assumed" if summary.get("fps_assumed") else "")
     )
 
+
+def section_limits_and_downloads(result, out, config, key):
+    summary = result.summary
     st.info(LIMITS)
     with st.expander("Model and settings used"):
         st.json({"distraction_model": config.get("distraction_model_dir", "original State Farm ResNet18"),
@@ -202,6 +208,20 @@ def render_details(result, out, config, key):
     d2.download_button("Download alert log", (out / "events.jsonl").read_bytes(), "events.jsonl", key=f"{key}_dl2")
     d3.download_button("Download annotated result", (out / summary["annotated"]).read_bytes(),
                        summary["annotated"], key=f"{key}_dl3")
+
+
+def render_details(result, out, config, key):
+    """Everything behind the Details button (scores per moment, timeline, tables, downloads)."""
+    st.subheader("Scores for one moment")
+    section_moment(result, key)
+    st.subheader("Alerts")
+    section_alerts(result.summary["alerts"])
+    if result.summary["kind"] != "image":
+        st.subheader("Timeline")
+        section_timeline(result, config)
+    st.subheader("Summary")
+    section_summary(result)
+    section_limits_and_downloads(result, out, config, key)
 
 
 def render_run(result, out, config, key, details_open=False):
@@ -222,7 +242,7 @@ def load_samples():
     return sorted(json.loads(manifest.read_text()), key=lambda x: (order.get(x["category"], 2), x["kind"] != "video", x["id"]))
 
 
-def page_analyze(distraction_dir):
+def page_presentation(distraction_dir):
     ui.header()
     config = load_config()
     if distraction_dir:
@@ -291,6 +311,160 @@ def page_analyze(distraction_dir):
         render_run(run["result"], run["out"], run["config"], key="analyze")
         if st.session_state.pop("scroll_pending", False):
             ui.scroll_to_results()
+
+
+# ------------------------------------------------------------------ layouts A and C (for comparing designs)
+
+
+def selection_info(samples):
+    """What is currently chosen (a sample or an upload), or None."""
+    by_id = {x["id"]: x for x in samples}
+    chosen = st.session_state.get("chosen")
+    if chosen and chosen["type"] == "sample" and chosen["id"] in by_id:
+        s = by_id[chosen["id"]]
+        return {"source": ROOT / "demo_samples" / s["file"], "model": s["model"], "title": s["title"],
+                "origin": s["source"].split(",")[0], "sample": s}
+    if chosen and chosen["type"] == "upload":
+        return {"source": Path(chosen["path"]), "model": None, "title": chosen["name"], "origin": "your upload", "sample": None}
+    return None
+
+
+def upload_widget(key):
+    up = st.file_uploader("Image or video", type=IMAGE_TYPES + VIDEO_TYPES, key=key)
+    if up is not None and up.file_id != st.session_state.get("upload_seen"):
+        st.session_state["upload_seen"] = up.file_id
+        tmp = Path(tempfile.mkdtemp()) / up.name
+        tmp.write_bytes(up.getbuffer())
+        st.session_state["chosen"] = {"type": "upload", "path": str(tmp), "name": up.name}
+        st.rerun()
+
+
+def start_run(info, distraction_dir, max_seconds=60):
+    config = load_config()
+    use_model = info["model"] or distraction_dir
+    run_config = {**config, "distraction_model_dir": use_model} if use_model else {k: v for k, v in config.items() if k != "distraction_model_dir"}
+    source = info["source"]
+
+    def job():
+        result, out = run_pipeline(source, run_config, use_model, max_seconds, "Analyzing")
+        st.session_state["last_run"] = {"result": result, "out": out, "config": run_config, "name": Path(source).name}
+        st.session_state["scroll_pending"] = True
+        st.session_state["step"] = 3
+
+    processing_dialog(f"Analyzing {Path(source).name}", job)
+
+
+def selected_line(info):
+    if info:
+        st.markdown(f'<p class="picked">Selected: <b>{info["title"]}</b> ({info["origin"]})</p>', unsafe_allow_html=True)
+        if info["sample"]:
+            with st.expander("Presenter notes (collapsed; only you open this)"):
+                s = info["sample"]
+                st.markdown(f"{s['description']}\n\n{s['held_out']}\n\n**Expected:** {s['expected']}\n\n**When tested:** {s['observed']}")
+    else:
+        st.markdown('<p class="picked">Choose a sample, or upload your own clip.</p>', unsafe_allow_html=True)
+
+
+def page_cockpit(distraction_dir):
+    """Option A: everything on one screen, a compact thumbnail strip on top."""
+    ui.header()
+    samples = load_samples()
+    chosen = st.session_state.get("chosen")
+    selected_id = chosen["id"] if chosen and chosen["type"] == "sample" else None
+    t1, t2, t3 = st.tabs(["Videos", "Photos", "Upload your own"])
+    clicked = None
+    with t1:
+        clicked = ui.sample_strip([x for x in samples if x["kind"] == "video"], "av", selected_id) or clicked
+    with t2:
+        clicked = ui.sample_strip([x for x in samples if x["kind"] == "photo"], "ap", selected_id) or clicked
+    with t3:
+        upload_widget("a_upload")
+    if clicked:
+        st.session_state["chosen"] = {"type": "sample", "id": clicked}
+        st.rerun()
+    info = selection_info(samples)
+    left, right = st.columns([5, 1])
+    with left:
+        selected_line(info)
+    with right:
+        go = st.button("Analyze", type="primary", disabled=info is None, width="stretch", key="a_go")
+    if go:
+        start_run(info, distraction_dir)
+    run = st.session_state.get("last_run")
+    if run:
+        st.markdown("---")
+        ui.render_cockpit(run["result"], run["out"])
+        if run["result"].summary["kind"] != "image":
+            st.markdown("**Timeline**")
+            section_timeline(run["result"], run["config"])
+        with st.expander("Details: scores, tables, downloads"):
+            st.subheader("Scores for one moment")
+            section_moment(run["result"], "cockpit")
+            st.subheader("Summary")
+            section_summary(run["result"])
+            section_limits_and_downloads(run["result"], run["out"], run["config"], "cockpit")
+        if st.session_state.pop("scroll_pending", False):
+            ui.scroll_to_results()
+
+
+def page_steps(distraction_dir):
+    """Option C: pick, analyze, review. One thing at a time, tabs for depth."""
+    ui.header()
+    run = st.session_state.get("last_run")
+    step = st.session_state.get("step", 1)
+    if step == 3 and not run:
+        step = 1
+    ui.stepper(step)
+    samples = load_samples()
+    if step == 1:
+        chosen = st.session_state.get("chosen")
+        selected_id = chosen["id"] if chosen and chosen["type"] == "sample" else None
+        t1, t2, t3 = st.tabs(["Videos", "Photos", "Upload your own"])
+        clicked = None
+        with t1:
+            clicked = ui.sample_grid([x for x in samples if x["kind"] == "video"], "cv", selected_id) or clicked
+        with t2:
+            clicked = ui.sample_grid([x for x in samples if x["kind"] == "photo"], "cp", selected_id) or clicked
+        with t3:
+            upload_widget("c_upload")
+        if clicked:
+            st.session_state["chosen"] = {"type": "sample", "id": clicked}
+            st.rerun()
+        info = selection_info(samples)
+        selected_line(info)
+        c1, c2 = st.columns([1, 1])
+        with c1:
+            if st.button("Next: analyze", type="primary", disabled=info is None, width="stretch", key="c_go"):
+                start_run(info, distraction_dir)
+        with c2:
+            if run and st.button("Back to the last result", width="stretch", key="c_back"):
+                st.session_state["step"] = 3
+                st.rerun()
+    else:
+        if st.button("Pick another clip", key="c_again"):
+            st.session_state["step"] = 1
+            st.rerun()
+        tab_overview, tab_timeline, tab_scores, tab_metrics = st.tabs(["Overview", "Timeline", "Scores", "Metrics"])
+        with tab_overview:
+            ui.render_headline(run["result"], run["out"])
+        with tab_timeline:
+            section_timeline(run["result"], run["config"])
+            st.subheader("Alerts")
+            section_alerts(run["result"].summary["alerts"])
+        with tab_scores:
+            section_moment(run["result"], "steps")
+        with tab_metrics:
+            section_summary(run["result"])
+            section_limits_and_downloads(run["result"], run["out"], run["config"], "steps")
+
+
+def page_analyze(distraction_dir, layout):
+    if layout.startswith("A"):
+        page_cockpit(distraction_dir)
+    elif layout.startswith("C"):
+        page_steps(distraction_dir)
+    else:
+        page_presentation(distraction_dir)
 
 
 # ------------------------------------------------------------------ page 2: labeled clips
@@ -476,9 +650,10 @@ def page_results():
 
 ui.inject_css()
 page = st.sidebar.radio("Page", ["Analyze a clip", "Labeled test clips", "Results and limits"])
+layout_choice = st.sidebar.radio("Layout (compare designs)", ["B  Presentation", "A  Cockpit", "C  Three steps"])
 distraction_choice = sidebar_model_choice()
 if page == "Analyze a clip":
-    page_analyze(distraction_choice)
+    page_analyze(distraction_choice, layout_choice)
 elif page == "Labeled test clips":
     page_labeled()
 else:

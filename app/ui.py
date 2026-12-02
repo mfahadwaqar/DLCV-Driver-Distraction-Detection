@@ -35,6 +35,10 @@ CSS = """
 .tile .k { font-size:0.95rem; color:#9FB0C8; letter-spacing:0.04em; margin:0 0 4px 0; }
 .tile .v { font-size:2.4rem; font-weight:700; color:#F6F4EF; line-height:1.15; margin:0 0 6px 0; }
 .tile .s { font-size:1.0rem; color:#B7C4DA; margin:0; }
+.stepper { display:flex; gap:10px; margin:8px 0 16px 0; }
+.st { padding:6px 18px; border-radius:20px; border:1px solid #3a4c70; color:#9FB0C8; font-size:1rem; }
+.st.on { background:#8FD6CC; color:#101A30; font-weight:600; border-color:#8FD6CC; }
+.st.done { color:#8FD6CC; border-color:#2A7F73; }
 .picked { font-size:1.05rem; color:#B7C4DA; margin:4px 0 10px 0; }
 .ctitle { font-weight:600; font-size:1.02rem; line-height:1.25; min-height:2.6em; margin:6px 0 2px 0; }
 .csrc { font-size:0.85rem; color:#9FB0C8; margin:0 0 8px 0; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
@@ -133,3 +137,65 @@ def scroll_to_results():
         "setTimeout(go,400);setTimeout(go,1600);</script>",
         height=0,
     )
+
+
+STEP_NAMES = ["Pick", "Analyze", "Review"]
+
+
+def stepper(step):
+    """Option C: a 1 Pick - 2 Analyze - 3 Review bar with the current step highlighted."""
+    parts = []
+    for number, name in enumerate(STEP_NAMES, 1):
+        state = "on" if number == step else ("done" if number < step else "")
+        parts.append(f'<span class="st {state}">{number} {name}</span>')
+    st.markdown('<div class="stepper">' + "".join(parts) + "</div>", unsafe_allow_html=True)
+
+
+def sample_strip(samples, prefix, selected_id, per_row=8):
+    """Option A: a compact strip of small thumbnails. Returns the id clicked, if any."""
+    clicked = None
+    for start in range(0, len(samples), per_row):
+        cols = st.columns(per_row)
+        for col, s in zip(cols, samples[start : start + per_row], strict=False):
+            with col:
+                thumb = THUMBS / f"{s['id']}.jpg"
+                if thumb.is_file():
+                    st.image(str(thumb), width="stretch")
+                st.markdown(f'<p class="csrc" title="{html.escape(s["title"])}">{html.escape(s["title"])}</p>', unsafe_allow_html=True)
+                chosen = s["id"] == selected_id
+                if st.button("Selected" if chosen else "Choose", key=f"{prefix}_{s['id']}",
+                             type="primary" if chosen else "secondary", width="stretch"):
+                    clicked = s["id"]
+    return clicked
+
+
+def render_cockpit(result, out):
+    """Option A: banner on top, video on the left, tiles and the alert list on the right."""
+    rows, summary = result.rows, result.summary
+    alerts = summary["alerts"]
+    h = headline(rows, alerts)
+    is_image = summary["kind"] == "image"
+    kind, text = image_banner(h) if is_image else alert_banner(alerts)
+    st.markdown(f'<div class="banner {kind}">{html.escape(text)}</div>', unsafe_allow_html=True)
+    left, right = st.columns([3, 2])
+    annotated = out / summary["annotated"]
+    with left:
+        if annotated.suffix.lower() in (".jpg", ".png"):
+            st.image(str(annotated), width="stretch")
+        else:
+            st.video(annotated.read_bytes())
+    with right:
+        st.markdown(_tile("Distraction", h["distraction"], is_image), unsafe_allow_html=True)
+        st.markdown('<div style="height:10px"></div>', unsafe_allow_html=True)
+        st.markdown(_tile("Drowsiness", h["drowsiness"], is_image), unsafe_allow_html=True)
+        st.markdown('<div style="height:10px"></div>', unsafe_allow_html=True)
+        if alerts:
+            lines = "".join(
+                f"<p class='s'>{a['start']:.1f} s - {('open' if a['end'] is None else format(a['end'], '.1f') + ' s')}: "
+                f"{html.escape(NICE.get(a['label'], a['label']))}</p>"
+                for a in sorted(alerts, key=lambda a: a["start"])[:6]
+            )
+        else:
+            lines = "<p class='s'>none</p>" if not is_image else "<p class='s'>a photo has no alert history</p>"
+        st.markdown(f'<div class="tile"><p class="k">Alerts</p>{lines}</div>', unsafe_allow_html=True)
+    st.caption(SCORE_NOTE)

@@ -4,7 +4,7 @@ from pathlib import Path
 
 import numpy as np
 
-from src.models.rules import eye_aspect_ratio, mouth_aspect_ratio, pitch_degrees
+from src.models.rules import eye_aspect_ratio, mouth_aspect_ratio, pitch_degrees, yaw_degrees
 
 
 class FaceFeatures:
@@ -29,7 +29,7 @@ class FaceFeatures:
         image = self.mp.Image(image_format=self.mp.ImageFormat.SRGB, data=rgb)
         result = self.detector.detect_for_video(image, timestamp_ms)
         if not result.face_landmarks or not result.facial_transformation_matrixes:
-            return {"ear": None, "mar": None, "pitch": None}
+            return {"ear": None, "mar": None, "pitch": None, "yaw": None}
         h, w = rgb.shape[:2]
         points = np.array([(p.x * w, p.y * h) for p in result.face_landmarks[0]])
         ear = (
@@ -41,6 +41,7 @@ class FaceFeatures:
             "ear": ear,
             "mar": mar,
             "pitch": pitch_degrees(result.facial_transformation_matrixes[0]),
+            "yaw": yaw_degrees(result.facial_transformation_matrixes[0]),
         }
 
     def close(self):

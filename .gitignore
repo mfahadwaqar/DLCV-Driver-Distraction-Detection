@@ -34,3 +34,6 @@ kaggle.json
 *.zip
 *.7z
 *.tar*
+
+# Licensed dataset clips used as demo samples
+/demo_samples/

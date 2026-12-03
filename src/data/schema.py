@@ -11,6 +11,8 @@ DISTRACTION = (
     "Gaze off road",
     "Talking to passenger",
 )
+YAWNING = ("No yawn", "Yawn")
+EYE_STATE = ("Open eye", "Closed/blinking")
 
 
 class Sample(TypedDict):

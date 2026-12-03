@@ -1,0 +1,53 @@
+{
+  "inference_fps": 5.0,
+  "object_stride": 2,
+  "max_width": 960,
+  "fallback_fps": 25.0,
+  "face_model": "data/models/face_landmarker.task",
+  "yawn_min_confidence": 0.5,
+  "alert_on_unreliable": false,
+  "rules": {
+    "ear": 0.15,
+    "mar": 0.3,
+    "pitch": 30.0,
+    "yaw": 15.0,
+    "perclos": 1.0,
+    "persist_seconds": 0.0
+  },
+  "fusion": {
+    "classifier_reliable_prob": 0.5,
+    "assist_prob": 0.1
+  },
+  "alerts": {
+    "distraction": {
+      "persist_seconds": 1.0,
+      "max_gap_seconds": 0.75,
+      "min_confidence": 0.0
+    },
+    "drowsiness": {
+      "persist_seconds": 1.0,
+      "max_gap_seconds": 0.75,
+      "min_confidence": 0.0
+    }
+  },
+  "dmd_split": {
+    "dev": [
+      "gA/1"
+    ],
+    "test": [
+      "gA/5",
+      "gB/6"
+    ]
+  },
+  "pose_baseline_seconds": 30,
+  "drowsiness_evidence": "either",
+  "tuning_note": "rules, evidence mode and yawn confidence tuned on DMD dev driver gA/1 only (src/eval/tune_dev.py)",
+  "no_alert_labels": [
+    "Other object",
+    "Talking to passenger"
+  ],
+  "distraction_model_dir": "results/dmd_kaggle/dmd_finetune/sf50_all/model",
+  "frozen_note": "Re-frozen Nov 14 after a reviewer found the rule gap limit was shorter than the 2 fps sample interval (persistence/PERCLOS never ran in earlier evaluations). Rules re-tuned on DMD driver gA/1 only; fusion tuned on the gA/1 held-out fold; gA/5 and gB/6 not used for any choice (their outputs had already been seen once before this re-freeze). Nov 15: Talking to passenger is shown but no longer alerted (weak on every test set). Nov 15: after the YawDD video test, yawning uses the trained model only and outranks Eyes closed (chosen on dev driver gA/1, confirmed on DMD unseen and YawDD replays).",
+  "yawn_evidence": "cnn",
+  "yawn_first": true
+}

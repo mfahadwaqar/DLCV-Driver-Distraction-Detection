@@ -24,16 +24,20 @@ def load_manifest(path):
                 raise ValueError("DMD is held out and cannot enter Phase 1 training")
             distraction, drowsiness = int(raw["label_distraction"]), int(raw["label_drowsiness"])
             validate_labels(distraction, drowsiness)
-            rows.append(
-                {
-                    "path": raw["path"],
-                    "subject_id": f"{dataset}:{subject}",
-                    "dataset": dataset,
-                    "label_distraction": distraction,
-                    "label_drowsiness": drowsiness,
-                    "metadata": json.loads(raw.get("metadata") or "{}"),
-                }
-            )
+            sample = {
+                "path": raw["path"],
+                "subject_id": f"{dataset}:{subject}",
+                "dataset": dataset,
+                "label_distraction": distraction,
+                "label_drowsiness": drowsiness,
+                "metadata": json.loads(raw.get("metadata") or "{}"),
+            }
+            if "label_yawning" in raw:
+                yawning = int(raw["label_yawning"])
+                if yawning not in (-1, 0, 1):
+                    raise ValueError("Invalid binary yawning label")
+                sample["label_yawning"] = yawning
+            rows.append(sample)
     if not rows:
         raise ValueError("Empty manifest")
     return rows

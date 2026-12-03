@@ -128,7 +128,8 @@ def sample_grid(samples, prefix, selected_id):
                 if thumb.is_file():
                     st.image(str(thumb), width="stretch")
                 st.markdown(
-                    f'<p class="ctitle">{html.escape(s["title"])}</p><p class="csrc">{html.escape(dataset_label(s["source"]))}</p>',
+                    f'<p class="ctitle">{html.escape(s.get("card", s["title"]))}</p>'
+                    f'<p class="csrc">Held-out test, {html.escape(dataset_label(s["source"]).split(", ", 1)[-1] if ", " in dataset_label(s["source"]) else "other camera view")}</p>',
                     unsafe_allow_html=True,
                 )
                 chosen = s["id"] == selected_id

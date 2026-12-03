@@ -6,6 +6,7 @@ Opens http://localhost:8501. Everything runs on this computer; nothing is upload
 """
 
 import json
+import re
 import sys
 import tempfile
 import time
@@ -245,7 +246,15 @@ def load_samples():
     if not manifest.is_file():
         return []
     order = {"works": 0, "limit": 1}
-    return sorted(json.loads(manifest.read_text()), key=lambda x: (order.get(x["category"], 2), x["kind"] != "video", x["id"]))
+    samples = sorted(json.loads(manifest.read_text()), key=lambda x: (order.get(x["category"], 2), x["kind"] != "video", x["id"]))
+    # Cards get a neutral name so the audience does not see the expected result before the run.
+    # The real title stays in the presenter notes.
+    count = {}
+    for s in samples:
+        count[s["kind"]] = count.get(s["kind"], 0) + 1
+        driver = re.search(r"Driver [A-Z]", s["title"])
+        s["card"] = f"{'Clip' if s['kind'] == 'video' else 'Photo'} {count[s['kind']]}" + (f" - {driver.group(0)}" if driver else "")
+    return samples
 
 
 def page_presentation(distraction_dir):
@@ -288,9 +297,10 @@ def page_presentation(distraction_dir):
     if chosen and chosen["type"] == "sample" and chosen["id"] in by_id:
         sample = by_id[chosen["id"]]
         source, sample_model = ROOT / "demo_samples" / sample["file"], sample["model"]
-        st.markdown(f'<p class="picked">Selected: <b>{sample["title"]}</b> ({sample["source"].split(",")[0]})</p>', unsafe_allow_html=True)
+        st.markdown(f'<p class="picked">Selected: <b>{sample["card"]}</b> ({sample["source"].split(",")[0]})</p>', unsafe_allow_html=True)
         with st.expander("Presenter notes (collapsed; only you open this)"):
             st.markdown(
+                f"**What it is:** {sample['title']}\n\n"
                 f"{sample['description']}\n\n"
                 f"{sample['held_out']}\n\n"
                 f"**Expected:** {sample['expected']}\n\n"
@@ -323,6 +333,185 @@ def page_presentation(distraction_dir):
         render_run(run["result"], run["out"], run["config"], key="analyze", applicable=run.get("applicable", True))
         if st.session_state.pop("scroll_pending", False):
             ui.scroll_to_results()
+
+
+# ------------------------------------------------------------------ page 2: labeled clips
+
+
+def labeled_scores(kind, rows, window_s, rec_info):
+    """Metrics B: compare the pipeline with ground-truth labels for the processed window."""
+    from src.eval import dmd_events as ev
+    from src.eval import dmd_run as dr
+    from src.eval import system_tests as stt
+
+    config = load_config(2.0)
+    times = [r["t"] for r in rows]
+    out = {}
+    if kind == "yawdd":
+        info = rec_info
+        idx = [round(t * info["fps"]) for t in times]
+        keep = [i for i, k in enumerate(idx) if k in info["gt"]]
+        gt = ["Yawn" if info["gt"][idx[i]] == 1 else "No yawn" for i in keep]
+        intervals = [iv for iv in stt.gt_intervals(info["gt"], info["fps"]) if iv[1] < times[-1]]
+        for method in ("b1", "cnn", "proposed"):
+            pred_all = stt.yawn_predictions(rows, method, config)
+            pred = [pred_all[i] for i in keep]
+            if method == "proposed":
+                alerts = [a for a in dr.proposed_alerts(rows, "drowsiness", False) if a["label"] == "Yawning"]
+            else:
+                labels = ["Yawning" if p == "Yawn" else "Alert" for p in pred_all]
+                alerts = [a for a in dr.offline_alerts(times, labels, config["alerts"]["drowsiness"]) if a["label"] == "Yawning"]
+            out[method] = (ev.stream_metrics(gt, pred), ev.event_metrics(alerts, intervals, times[-1]))
+        return out, {"b1": "Mouth-opening rule", "cnn": "Trained yawn model", "proposed": "Full pipeline"}
+    rec = rec_info
+    intervals = ev.load_intervals(rec.annotation)
+    streams = {"drowsiness": ("b1", "proposed"), "action": ("b2", "proposed"), "gaze": ("b1",)}
+    wanted = ("drowsiness",) if kind == "drowsiness" else ("action", "gaze")
+    names = {"b1": "Landmark rules (baseline)", "b2": "Plain classifier (baseline)", "proposed": "Full pipeline"}
+    for stream in wanted:
+        gt = ev.frame_labels(intervals, times, stream)
+        mapped = []
+        for i in intervals:
+            lab = ev.to_project_label(i.label, stream)
+            if lab in dr.ALERTABLE.get(stream, set()) and i.start_s < times[-1]:
+                mapped.append((lab, i.start_s, i.end_s))
+        for method in streams[stream]:
+            pred = dr.stream_predictions(rows, stream, method)
+            metrics = ev.stream_metrics(gt, pred)
+            events = None
+            if stream != "gaze":
+                head = "drowsiness" if stream == "drowsiness" else "distraction"
+                alerts = dr.proposed_alerts(rows, head, False) if method == "proposed" else dr.offline_alerts(times, pred, config["alerts"][head])
+                alerts = [a for a in alerts if a["label"] in dr.ALERTABLE[stream]]
+                events = ev.event_metrics(alerts, mapped, times[-1])
+            out[(stream, method)] = (metrics, events)
+    return out, names
+
+
+def show_metric_block(title, metrics, events):
+    st.markdown(f"**{title}**")
+    c1, c2, c3 = st.columns(3)
+    c1.metric("Macro-F1", "n/a" if metrics["macro_f1"] is None else f"{metrics['macro_f1']:.3f}")
+    c2.metric("Accuracy", "n/a" if metrics["accuracy"] is None else f"{metrics['accuracy']:.3f}")
+    c3.metric("Samples scored", f"{metrics['scored']} of {metrics['n']}")
+    if metrics["per_class_f1"]:
+        st.dataframe(pd.DataFrame({"F1": metrics["per_class_f1"]}).round(3), width="stretch")
+    if metrics["confusion"]:
+        st.caption("Confusion matrix (rows = true label, columns = predicted)")
+        st.dataframe(pd.DataFrame(metrics["confusion"]).fillna(0).astype(int), width="stretch")
+    if events and events["events"]:
+        e1, e2, e3 = st.columns(3)
+        e1.metric("Events caught", f"{events['detected']} of {events['events']}")
+        e2.metric("Median time to alert", "n/a" if events["median_time_to_alert_s"] is None else f"{events['median_time_to_alert_s']:.1f} s")
+        e3.metric("False alerts / hour", "n/a" if events["false_alerts_per_hour"] is None else f"{events['false_alerts_per_hour']:.0f}")
+    elif events is not None:
+        st.caption("No ground-truth events of this kind in the processed window.")
+
+
+def page_labeled():
+    st.title("Labeled test clips")
+    st.write(
+        "These recordings come with ground-truth labels, so accuracy can be computed. "
+        "Only the first part of each recording is processed, so the numbers are small-sample; "
+        "the full results are on the Results and limits page."
+    )
+    from src.eval import dmd_run as dr
+    from src.eval import system_tests as stt
+
+    dataset = st.selectbox("Dataset", ["DMD drowsiness (frontal camera)", "DMD distraction (frontal camera)", "YawDD yawning (mirror camera)"])
+    if dataset.startswith("YawDD"):
+        recs = stt.yawdd_recordings()
+        name = st.selectbox("Recording (held-out drivers)", sorted(recs))
+        source, info, kind, driver = recs[name]["video"], recs[name], "yawdd", None
+    else:
+        kind = "drowsiness" if "drowsiness" in dataset else "distraction"
+        found = [r for s in ("test", "dev") for r in dr.discover(s, kinds=(kind,), distraction_view="face")]
+        label = {r.key: r for r in found}
+        key = st.selectbox("Recording", list(label), format_func=lambda k: f"{k}  ({'DEV driver, thresholds tuned here' if label[k].driver == 'gA/1' else 'unseen driver'})")
+        info, driver = label[key], label[key].driver
+        source = info.video
+    start_note = "The first N seconds are processed."
+    max_seconds = st.slider("Seconds to process", 20, 180, 60, 10, help=start_note)
+
+    distraction_dir = None
+    if kind == "distraction":
+        fold = ROOT / f"results/dmd_kaggle/dmd_finetune/sf50_{driver.replace('/', '-')}/model"
+        distraction_dir = str(fold.relative_to(ROOT))
+        st.info(f"Honest evaluation: this clip uses the model that was **not** trained on driver {driver} "
+                f"(`{distraction_dir}`), the same fold model as the reported results.")
+    else:
+        distraction_dir = load_config().get("distraction_model_dir")
+
+    if st.button("Run and score", type="primary"):
+        def job():
+            result, out = run_pipeline(source, load_config(2.0), distraction_dir, max_seconds, "Analyzing")
+            scores, names = labeled_scores(kind, result.rows, max_seconds, info)
+            st.session_state["labeled_run"] = {"result": result, "out": out, "scores": scores, "names": names, "kind": kind,
+                                               "config": {**load_config(2.0), **({"distraction_model_dir": distraction_dir} if distraction_dir else {})}}
+
+        processing_dialog(f"Analyzing and scoring {Path(source).name}", job)
+    run = st.session_state.get("labeled_run")
+    if run:
+        st.subheader("Scores against ground truth")
+        for key, (metrics, events) in run["scores"].items():
+            if isinstance(key, tuple):
+                title = f"{key[0]} stream: {run['names'][key[1]]}"
+            else:
+                title = run["names"][key]
+            show_metric_block(title, metrics, events)
+        st.divider()
+        st.subheader("The run itself")
+        render_run(run["result"], run["out"], run["config"], key="labeled", details_open=True)
+
+
+# ------------------------------------------------------------------ page 3: results
+
+
+def read_text(path):
+    p = ROOT / path
+    return p.read_text(encoding="utf-8") if p.is_file() else f"(missing: {path})"
+
+
+def latest(pattern):
+    found = sorted((ROOT / "results/testing").glob(pattern))
+    return found[-1] if found else None
+
+
+def page_results():
+    st.title("Results and limits")
+    st.write("Held-out test results saved by the project's tests (T1 to T5), plus the full written results.")
+    tabs = st.tabs(["Headline", "Full results", "Test log", "Stress test (T5)", "YawDD videos (T4)"])
+    with tabs[0]:
+        st.markdown("**Frozen models re-tested on their held-out test sets (T1)**")
+        t1 = latest("final_*/T0_T1_summary.json")
+        if t1:
+            data = json.loads(t1.read_text())["T1"]
+            st.dataframe(pd.DataFrame(
+                [{"Test": k, "Images": v["images"], "Macro-F1": round(v["macro_f1_new"], 4), "Accuracy": round(v["accuracy_new"], 4),
+                  "Same as original run": v["predictions_differing"] == 0} for k, v in data.items()]), hide_index=True)
+        st.markdown("**Distraction on two other held-out sets (T2, T3)**")
+        base = latest("t2t3_*")
+        if base:
+            rows = []
+            for name, label in (("state_farm_original", "State Farm test, original model"), ("state_farm_finetuned", "State Farm test, fine-tuned model"),
+                                ("3mdad_original", "3MDAD test (new cameras), original model"), ("3mdad_finetuned", "3MDAD test (new cameras), fine-tuned model")):
+                f = base / name / "summary.json"
+                if f.is_file():
+                    s = json.loads(f.read_text())
+                    rows.append({"Test": label, "Images": s["n"], "Macro-F1": round(s["macro_f1"], 3), "Accuracy": round(s["accuracy"], 3)})
+            st.dataframe(pd.DataFrame(rows), hide_index=True)
+        st.markdown("**Reading this:** drowsiness (yawning, eyes closed) transfers well; distraction works on the camera views it was trained on and fails on a new one.")
+        st.info(LIMITS)
+    with tabs[1]:
+        st.markdown(read_text("docs/FINAL_RESULTS.md"))
+    with tabs[2]:
+        st.markdown(read_text("docs/TEST_LOG.md"))
+    with tabs[3]:
+        d = latest("t5_stress_*")
+        st.markdown((d / "report.md").read_text() if d else "(not run)")
+    with tabs[4]:
+        d = latest("t4_yawdd_*")
+        st.markdown((d / "report.md").read_text() if d else "(not run)")
 
 
 # ------------------------------------------------------------------ router
